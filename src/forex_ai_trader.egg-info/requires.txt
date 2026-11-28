@@ -1,0 +1,12 @@
+numpy
+pandas
+pyarrow
+pydantic>=2
+fastapi
+uvicorn
+httpx
+pyyaml
+scikit-learn
+
+[dev]
+pytest

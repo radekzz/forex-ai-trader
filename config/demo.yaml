@@ -1,0 +1,7 @@
+smoke_test:
+  symbol: EURUSD
+  direction: BUY
+  sl_points: 200
+  tp_points: 200
+  hold_seconds: 5
+  auto_arm_on_first_demo_account: true   # one-time only; never on non-demo accounts

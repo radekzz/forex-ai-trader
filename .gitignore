@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+data/live/
+data/historical/
+data/news/
+logs/
+reports/*.html
+run/
+*.ex5
+models/
+experiments/
+reports/tester_*

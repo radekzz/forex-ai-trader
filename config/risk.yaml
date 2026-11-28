@@ -1,0 +1,16 @@
+# Mirrored independently inside the Expert Advisor; Python cannot override EA limits.
+trading:
+  demo_only: true
+  enabled: false           # strategy-driven trading stays disabled until a strategy passes validation
+  max_open_positions: 1
+  risk_per_trade_percent: 0.25
+  max_daily_loss_percent: 1.0
+  max_total_drawdown_percent: 5.0
+  require_stop_loss: true
+  require_take_profit: true
+  allow_martingale: false
+  allow_grid_trading: false
+  allow_averaging_down: false
+  allow_live_accounts: false
+  max_spread_points: 30
+  min_free_margin_percent: 50.0   # free margin must stay above this share of equity after the order

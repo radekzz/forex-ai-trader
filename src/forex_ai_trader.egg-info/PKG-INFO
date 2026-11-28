@@ -1,0 +1,16 @@
+Metadata-Version: 2.4
+Name: forex-ai-trader
+Version: 0.1.0
+Summary: Local, demo-only, risk-first Forex research and trading system
+Requires-Python: >=3.12
+Requires-Dist: numpy
+Requires-Dist: pandas
+Requires-Dist: pyarrow
+Requires-Dist: pydantic>=2
+Requires-Dist: fastapi
+Requires-Dist: uvicorn
+Requires-Dist: httpx
+Requires-Dist: pyyaml
+Requires-Dist: scikit-learn
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"

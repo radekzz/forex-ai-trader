@@ -1,0 +1,23 @@
+# Forex AI Trader - default configuration. All timestamps are UTC.
+app:
+  db_path: data/live/trader.db
+  log_dir: logs
+  bars_parquet_dir: data/live/bars
+
+api:
+  host: 127.0.0.1          # never bind to a public interface
+  port: 8765
+  signal_ttl_seconds: 60
+  stale_market_data_seconds: 30
+  token_env: FAT_API_TOKEN
+
+symbols:
+  - EURUSD
+
+strategy:
+  name: ma_crossover       # technical baseline only - NOT a validated strategy
+  timeframe: M15
+  fast_period: 10
+  slow_period: 30
+  sl_points: 200           # 20 pips on 5-digit EURUSD
+  tp_points: 300
