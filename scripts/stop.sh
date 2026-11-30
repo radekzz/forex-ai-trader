@@ -9,7 +9,12 @@ if pgrep -f "terminal64.exe" >/dev/null; then
   pgrep -f terminal64.exe >/dev/null && echo "terminal did not exit gracefully; leaving it running" || echo "MetaTrader 5 terminal stopped"
 fi
 if [ -f run/api.pid ] && kill -0 "$(cat run/api.pid)" 2>/dev/null; then
-  kill "$(cat run/api.pid)" && rm -f run/api.pid && echo "bridge API stopped"
+  pid="$(cat run/api.pid)"
+  kill "$pid"
+  # graceful shutdown can take ~15 s (background jobs terminate a running research subprocess)
+  for i in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -0 "$pid" 2>/dev/null && { echo "bridge API did not exit, sending SIGKILL"; kill -9 "$pid"; }
+  rm -f run/api.pid && echo "bridge API stopped"
 else
   rm -f run/api.pid; echo "bridge API not running"
 fi

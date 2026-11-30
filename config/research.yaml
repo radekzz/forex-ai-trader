@@ -1,0 +1,48 @@
+# Research runner configuration (make research). Thresholds are research targets, not proof of profitability,
+# and must never be weakened to approve a failing strategy.
+holdout_months: 12            # final holdout: never evaluated by the runner
+walk_forward:
+  train_months: 24
+  test_months: 6
+  min_train_trades: 30
+stress_cost_multiplier: 2.0   # stress test: all trading costs doubled
+max_workers: 6                # leaves cores free on the M1 Pro
+run_every_hours: 24           # automatic run by the bridge process (0 = manual only)
+carry: {enabled: true, swap_markup_pct: 1.0}   # FX carry on BIS policy rates, research only
+news_surprise: {enabled: true, timeframes: [H4]}   # macro-surprise drift, research only
+xsection: {enabled: true, timeframes: [D1, H4]}   # cross-sectional momentum, research only
+pooled: true                  # also evaluate each family on all symbols of a timeframe together
+challenger_margin_r: 0.05     # a challenger replaces a champion only with this much higher OOS expectancy
+paper_candidates_per_symbol: 3   # forward-tested in parallel, each with its own virtual positions
+paper_cover_timeframes: [M15, H1]   # also paper-test the best positive M15 / H1 candidate per symbol (faster feedback)
+costs:                        # spread floor (MT5 bar spread is the bar minimum), slippage, commission - in points
+  default: {min_spread_points: 6, slippage_points: 1, commission_points: 0}
+  EURUSD: {min_spread_points: 5, slippage_points: 1, commission_points: 0}
+  GBPUSD: {min_spread_points: 8, slippage_points: 1, commission_points: 0}
+  USDJPY: {min_spread_points: 6, slippage_points: 1, commission_points: 0}
+  USDCHF: {min_spread_points: 8, slippage_points: 1, commission_points: 0}
+  AUDUSD: {min_spread_points: 6, slippage_points: 1, commission_points: 0}
+  USDCAD: {min_spread_points: 8, slippage_points: 1, commission_points: 0}
+  NZDUSD: {min_spread_points: 10, slippage_points: 1, commission_points: 0}
+  EURGBP: {min_spread_points: 8, slippage_points: 1, commission_points: 0}
+  EURJPY: {min_spread_points: 10, slippage_points: 1, commission_points: 0}
+ml:                           # Phase 2 ML candidates (forex_trader.ml), same walk-forward windows, costs and gate
+  enabled: true
+  models: [logreg, lgbm, xgb, lgbm_macro, logreg_macro]   # *_macro = + BIS rate differential and calendar features
+  ensemble: true              # average of the three (compared against the individual models)
+  exits: {sl_atr: 1.5, tp_atr: 3.0, opposite_exit: false}   # triple-barrier label = traded exit rule
+  min_edge_r: 0.05            # trade only when calibrated expected value > 0.05 R after costs
+  calibration_fraction: 0.2   # chronologically last 20 % of each training window fit the Platt calibration
+  seed: 42
+validation:
+  require_positive_net_expectancy: true
+  require_positive_out_of_sample_return: true
+  require_walk_forward_validation: true
+  require_stress_testing: true
+  require_baseline_comparison: true
+  require_probability_calibration: true   # ML models only (rule baselines output no probabilities)
+  max_calibration_error: 0.05             # expected calibration error of OOS probabilities, per side
+  min_profit_factor: 1.2
+  max_drawdown_percent: 5.0
+  min_trade_count_target: 300
+  require_statistical_uncertainty_report: true

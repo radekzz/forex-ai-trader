@@ -1,5 +1,5 @@
 PY := .venv/bin/python
-.PHONY: setup doctor start stop status test smoke-test report compile kill unkill
+.PHONY: setup doctor start stop restart status monitor dashboard paper-close-all history research backtest news test smoke-test report compile kill unkill
 
 setup:            ## create venv, install deps, generate token, compile + install EA
 	@test -d .venv || python3.12 -m venv .venv
@@ -15,8 +15,32 @@ compile:
 doctor:
 	@$(PY) -m forex_trader.cli doctor
 
-start:
+start:            ## start bridge API + MT5 with the EA, wait until the EA reports in, show the monitor once
 	@./scripts/start.sh
+
+restart:
+	@./scripts/stop.sh; ./scripts/start.sh
+
+paper-close-all:  ## close every open paper trade at the current live price (system must be running)
+	@$(PY) -m forex_trader.cli paper-close-all
+
+dashboard:        ## results page in the browser (reports/dashboard.html, auto-refreshed by the running bridge)
+	@$(PY) -m forex_trader.cli dashboard
+
+monitor:          ## live dashboard in the terminal (Ctrl+C to quit)
+	@$(PY) -m forex_trader.cli monitor
+
+research:         ## walk-forward research over all strategies/datasets now (runs automatically every 24 h)
+	@$(PY) -m forex_trader.research.runner
+
+backtest:         ## single backtest; default = MA 10/30 EURUSD M15 2025 (parity check with the MT5 Strategy Tester)
+	@$(PY) -m forex_trader.cli backtest $(ARGS)
+
+news:             ## upcoming high-impact events for the traded currencies
+	@$(PY) -m forex_trader.cli news
+
+history:          ## import the EA history export into data/historical/*.parquet now
+	@$(PY) -m forex_trader.cli history
 
 stop:
 	@./scripts/stop.sh

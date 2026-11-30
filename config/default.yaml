@@ -11,8 +11,10 @@ api:
   stale_market_data_seconds: 30
   token_env: FAT_API_TOKEN
 
-symbols:
+symbols:                   # streamed by the EA; paper trading per symbol, broker orders only on the chart symbol
   - EURUSD
+  - GBPUSD
+  - USDJPY
 
 strategy:
   name: ma_crossover       # technical baseline only - NOT a validated strategy
@@ -21,3 +23,49 @@ strategy:
   slow_period: 30
   sl_points: 200           # 20 pips on 5-digit EURUSD
   tp_points: 300
+
+paper:
+  enabled: true            # virtual trades on live prices; no broker orders (strategy not validated)
+  max_hold_bars: 96        # 96 x M15 = 24 h, then closed at market
+  degradation_min_trades: 20   # live degradation check: paper results vs backtest OOS expectancy
+  degradation_t: -2.0          # candidate suspended when paper mean R is significantly below its OOS expectancy
+
+history:                   # automatic export of broker history (EA -> Common Files -> Parquet)
+  symbols: [EURUSD, GBPUSD, USDJPY]
+  timeframes: [M15, H1, H4, D1]
+  years: 20                 # as far back as the broker serves (terminal max bars caps M15/H1)
+  extra_symbols: [USDCHF, AUDUSD, USDCAD, NZDUSD, EURGBP, EURJPY]   # research only: pooled cross-pair tests
+  extra_timeframes: [H4, D1]
+  export_every_hours: 24
+  output_dir: data/historical
+  server_time_rule: ny_plus_7   # MetaQuotes-Demo: server clock = New York + 7 h
+
+news:                      # MT5 economic calendar (exported by the EA, imported every minute)
+  enabled: true
+  min_importance: 3        # 3 = HIGH, 2 = MODERATE
+  block_before_minutes: 30 # no new entries this long before a high-impact event for either currency
+  block_after_minutes: 30  # ... and after it (spread / volatility normalisation)
+  close_before_minutes: 15 # open positions are closed this long before a high-impact event
+  close_positions_before_high_impact: true
+  stale_after_minutes: 60  # calendar older than this = unknown news risk
+  block_when_stale: true   # unknown news risk -> no new entries
+
+regimes:                   # deterministic market regime detection (forex_trader.regimes), same values in research and live
+  enabled: true
+  adx_trend: 25.0          # ADX(14) >= this and EMA50 20-bar slope -> UPTREND / DOWNTREND, else SIDEWAYS
+  vol_window: 200          # ATR(14) percentile window (bars) -> LOW_VOL <= 0.2 < NORMAL_VOL < 0.8 <= HIGH_VOL
+  low_pct: 0.2
+  high_pct: 0.8
+  abnormal_range_atr: 4.0  # bar true range > 4 x previous ATR -> ABNORMAL_VOL
+  block_abnormal_volatility: true
+  filter_min_trades: 10
+
+news_feeds:                # official central-bank press RSS (untrusted text; display + headline risk block only)
+  enabled: true
+  poll_minutes: 10
+  block_minutes: 30        # no new entries in the currency for 30 min after a HIGH-impact headline
+  feeds:
+    - {name: Fed, currency: USD, url: "https://www.federalreserve.gov/feeds/press_all.xml"}
+    - {name: ECB, currency: EUR, url: "https://www.ecb.europa.eu/rss/press.html"}
+    - {name: BoE, currency: GBP, url: "https://www.bankofengland.co.uk/rss/news"}
+    - {name: BoJ, currency: JPY, url: "https://www.boj.or.jp/en/rss/whatsnew.xml"}

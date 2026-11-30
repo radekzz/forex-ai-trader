@@ -14,3 +14,5 @@ trading:
   allow_live_accounts: false
   max_spread_points: 30
   min_free_margin_percent: 50.0   # free margin must stay above this share of equity after the order
+  max_portfolio_risk_percent: 1.0     # Python-side: total open risk across all symbols
+  max_currency_exposure_percent: 0.5  # Python-side: same-direction risk in one currency (e.g. long USD via 2 pairs)

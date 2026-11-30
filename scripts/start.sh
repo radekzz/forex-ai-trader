@@ -25,3 +25,7 @@ else
   # remove any password from the startup config once the terminal has read it
   (sleep 45; "$PY" -m forex_trader.cli configure-mt5 >/dev/null 2>&1) &
 fi
+echo "waiting for the EA to report in (up to 2 min)..."
+"$PY" -m forex_trader.cli wait-ready --timeout 120 || echo "not healthy yet - check again with: make monitor"
+echo
+echo "Dashboard: http://127.0.0.1:8765/dashboard (make dashboard)    |    terminal: make monitor    |    stop: make stop"

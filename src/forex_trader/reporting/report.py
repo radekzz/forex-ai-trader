@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
+from forex_trader.execution.paper import paper_stats
 from forex_trader.persistence.db import Database
 from forex_trader.timeutil import iso, utcnow
 
@@ -32,6 +33,13 @@ def build_report(db: Database, out: Path) -> Path:
     }
     sections = [
         ("Summary (DEMO ACCOUNT results - not backtest, not validated)", _table([summary], list(summary))),
+        ("PAPER TRADING (virtual trades on live prices - not broker executions, not validated)",
+         _table([paper_stats(db)], ["closed_trades", "win_rate", "total_r", "avg_r", "profit_factor", "est_pnl"]) +
+         _table(db.query("SELECT * FROM paper_trades ORDER BY id DESC LIMIT 100"),
+                ["symbol", "side", "status", "open_time", "open_price", "sl", "tp", "close_time", "close_price",
+                 "exit_reason", "pnl_points", "r_multiple", "est_pnl"])),
+        ("Historical datasets (data/historical)", _table(db.query("SELECT * FROM history_imports ORDER BY dataset"),
+                                                         ["dataset", "ts", "rows", "first_bar", "last_bar", "issues"])),
         ("Smoke tests", _table(db.query("SELECT * FROM smoke_tests ORDER BY id DESC LIMIT 20"),
                                ["id", "armed_at", "signal_id", "status", "finished_at", "summary"])),
         ("Positions (project-owned)", _table(db.query("SELECT * FROM positions ORDER BY open_time DESC LIMIT 100"),

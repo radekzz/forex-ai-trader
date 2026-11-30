@@ -16,6 +16,9 @@ TOKEN = "t" * 32
 def settings(tmp_path):
     s = Settings()
     s.app.bars_parquet_dir = str(tmp_path / "bars")
+    s.paper.selection_file = str(tmp_path / "selection.json")   # no research run unless a test writes one
+    s.news.enabled = False                                        # news rules are tested explicitly
+    s.regimes.enabled = False                                     # regime rules are tested explicitly
     return s
 
 

@@ -5,7 +5,7 @@ description = "Local, demo-only, risk-first Forex research and trading system"
 requires-python = ">=3.12"
 dependencies = [
   "numpy", "pandas", "pyarrow", "pydantic>=2", "fastapi", "uvicorn",
-  "httpx", "pyyaml", "scikit-learn",
+  "httpx", "pyyaml", "scikit-learn", "lightgbm", "xgboost", "joblib",
 ]
 
 [project.optional-dependencies]

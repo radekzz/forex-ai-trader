@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forex AI Trader · live</title>
+<style>
+:root{
+  --bg:#0f1115;--surface:#171a21;--surface2:#1e222b;--line:#2a2f3a;--ink:#e8eaef;--muted:#98a0ae;
+  --series:#338ced;--good:#0aac23;--good-ink:#3fd35a;--bad:#dc3c3d;--bad-ink:#ff6b6b;--warn:#fbb315;--serious:#f18a59;
+  --chip:#262b36;--zero:#5d6575;
+}
+@media (prefers-color-scheme:light){:root{
+  --bg:#f4f6f9;--surface:#fff;--surface2:#f7f8fa;--line:#e3e6eb;--ink:#1b1f27;--muted:#5f6878;
+  --series:#257de0;--good-ink:#0a8a1f;--bad-ink:#c42f30;--chip:#eef1f5;--zero:#a4abb7;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 22px;
+  background:var(--surface);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0 8px 0 0}
+main{padding:16px 22px 40px;display:grid;gap:16px}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:var(--chip);
+  font-size:12px;font-weight:600;white-space:nowrap}
+.chip.good{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good-ink)}
+.chip.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad-ink)}
+.chip.warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.chip.info{background:color-mix(in srgb,var(--series) 18%,transparent);color:var(--series)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 0 var(--good);animation:p 2s infinite}
+.dot.off{background:var(--bad);animation:none}
+@keyframes p{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.muted{color:var(--muted)}.right{margin-left:auto}
+.banner{background:color-mix(in srgb,var(--warn) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 50%,transparent);
+  border-radius:10px;padding:10px 14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.tile .k{color:var(--muted);font-size:12px}.tile .v{font-size:22px;font-weight:700;margin:2px 0}.tile .s{color:var(--muted);font-size:12px}
+.pos{color:var(--good-ink)}.neg{color:var(--bad-ink)}
+h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}h2 small{color:var(--muted);font-weight:400;font-size:12px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.two{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1.4fr);gap:12px}
+@media(max-width:900px){.two{grid-template-columns:1fr}}
+.mk .px{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}.mk .row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:500;text-align:left;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--surface2)}
+.trade{display:grid;gap:6px}.trade .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trade .big{font-size:20px;font-weight:700}
+.bar{position:relative;height:10px;border-radius:6px;background:linear-gradient(90deg,
+  color-mix(in srgb,var(--bad) 55%,transparent),var(--chip) 45%,var(--chip) 55%,color-mix(in srgb,var(--good) 55%,transparent))}
+.bar i{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;background:var(--ink);transform:translateX(-2px)}
+.bar b{position:absolute;top:-3px;width:2px;height:16px;background:var(--muted)}
+.lbl{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.prog{height:4px;border-radius:3px;background:var(--chip);overflow:hidden}.prog span{display:block;height:100%;background:var(--series)}
+svg{display:block;width:100%;height:auto;overflow:visible}
+.ln{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.ar{fill:color-mix(in srgb,var(--series) 14%,transparent)}
+.zl{stroke:var(--zero);stroke-dasharray:3 3}.gl{stroke:var(--line)}.ax{fill:var(--muted);font-size:10px}
+.xh{stroke:var(--muted)}.hd{fill:var(--series);stroke:var(--surface);stroke-width:2}
+.chart{position:relative}.tip{position:absolute;pointer-events:none;background:var(--surface2);border:1px solid var(--line);
+  border-radius:6px;padding:3px 7px;font-size:11px;white-space:nowrap;display:none;z-index:3}
+.filters{display:flex;gap:6px;flex-wrap:wrap}.filters button{border:1px solid var(--line);background:var(--surface2);color:var(--ink);
+  border-radius:999px;padding:3px 11px;font:inherit;font-size:12px;cursor:pointer}.filters button.on{background:var(--series);color:#fff;border-color:var(--series)}
+.feed{max-height:360px;overflow:auto}.empty{color:var(--muted);padding:10px 0}
+.detail td{background:var(--surface2)}
+.w{display:grid;gap:7px;border-left:4px solid var(--chip)}.w.trade{border-left-color:var(--series)}.w.blocked{border-left-color:var(--warn)}
+.w .rule{font-size:13px}.w .ex{font-size:12px;color:var(--muted)}.w .st{font-size:12.5px;font-weight:600}
+.cd{font-variant-numeric:tabular-nums;font-weight:700}.why{font-size:12px;color:var(--muted)}
+details summary{cursor:pointer;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Forex AI Trader</h1>
+  <span id="live" class="chip"><span class="dot off"></span><span>připojuji…</span></span>
+  <span id="health" class="chip">…</span>
+  <span id="mode" class="chip info">…</span>
+  <span id="acct" class="chip">…</span>
+  <span class="right muted" id="clock"></span>
+</header>
+<main>
+  <div id="problems"></div>
+  <section class="tiles" id="tiles"></section>
+
+  <section>
+    <h2>Trhy <small>živé ceny z MT5 · tržní režim pro každý timeframe</small></h2>
+    <div class="grid3" id="markets"></div>
+  </section>
+
+  <section>
+    <h2>Co bot sleduje <small>každá strategie, na co čeká, co jí blokuje vstup a co naposledy rozhodla</small>
+      <span class="right filters" id="wflt"></span></h2>
+    <div class="grid3" id="watch"></div>
+  </section>
+
+  <section>
+    <h2>Otevřené obchody <small>PAPER: virtuální obchody na živých cenách (ne u brokera)</small></h2>
+    <div class="grid3" id="open"></div>
+  </section>
+
+  <section class="two">
+    <div class="card"><h2>Výsledek paper tradingu <small>kumulativní R uzavřených obchodů</small></h2><div id="equity"></div></div>
+    <div class="card"><h2>Uzavřené paper obchody</h2><div class="feed" id="closed"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Testované strategie <small>backtest (období mimo trénink) vs. živý paper trading · kliknutím na řádek zobrazíš křivku z backtestu</small>
+      <span class="right filters" id="flt"></span></h2>
+    <div id="strategies"></div>
+  </section>
+
+  <section class="two">
+    <div class="card"><h2>Rozhodnutí bota <small>nejnovější nahoře</small></h2><div class="feed" id="decisions"></div></div>
+    <div style="display:grid;gap:12px">
+      <div class="card"><h2>Ekonomický kalendář <small>důležité události v příštích 24 h</small></h2><div id="news"></div></div>
+      <div class="card"><h2>Zprávy centrálních bank <small>Fed · ECB · BoE · BoJ, oficiální RSS, posledních 48 h</small></h2><div class="feed" id="headlines"></div></div>
+      <div class="card"><h2>Učení</h2><div id="learning"></div></div>
+      <div class="card"><h2>Pozice u brokera <small>demo příkazy smí posílat jen validované strategie</small></h2><div id="broker"></div></div>
+      <div class="card"><h2>Chyby <small>posledních 24 h</small></h2><div id="errors"></div></div>
+    </div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sgn=(v,d=2)=>v==null?'–':(v>0?'▲ +':v<0?'▼ ':'')+Number(v).toFixed(d);
+const cls=v=>v==null?'':v>0?'pos':v<0?'neg':'';
+const t=s=>s?String(s).replace('T',' ').slice(0,16):'–';
+const ago=m=>m==null?'–':m<60?`${m} min`:m<1440?`${(m/60).toFixed(1)} h`:`${(m/1440).toFixed(1)} d`;
+let filter='ALL',wfilter='ALL',openRow=null,last=null;
+const fmtCd=sec=>{if(sec==null)return '–';if(sec<0)return 'čeká na data';const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
+  return (h?h+' h ':'')+String(m).padStart(h?2:1,'0')+' min '+String(x).padStart(2,'0')+' s'};
+setInterval(()=>document.querySelectorAll('[data-close]').forEach(el=>{el.textContent=fmtCd(Math.round((Date.parse(el.dataset.close)-Date.now())/1000))}),1000);
+
+function line(points,{h=170,area=true,axes=true,fmt=v=>(v>0?'+':'')+v.toFixed(2)+' R',zero=true}={}){
+  if(!points||points.length<2)return `<div class="empty">zatím málo dat</div>`;
+  const w=600,pl=axes?40:2,pr=6,pt=8,pb=axes?20:4,ys=points.map(p=>p[1]);
+  let lo=Math.min(...ys),hi=Math.max(...ys);if(zero){lo=Math.min(lo,0);hi=Math.max(hi,0)}const sp=(hi-lo)||1;
+  const X=i=>pl+i*(w-pl-pr)/(points.length-1),Y=v=>pt+(hi-v)*(h-pt-pb)/sp;
+  const d=points.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ');
+  const base=Y(zero?0:lo);const a=area?`<path class="ar" d="${d} L${X(points.length-1)},${base} L${X(0)},${base}Z"/>`:'';
+  const ax=axes?`<line class="gl" x1="${pl}" x2="${w-pr}" y1="${Y(hi)}" y2="${Y(hi)}"/>
+   <text class="ax" x="${pl-5}" y="${Y(hi)+4}" text-anchor="end">${esc(fmt(hi))}</text>
+   ${zero?`<line class="zl" x1="${pl}" x2="${w-pr}" y1="${Y(0)}" y2="${Y(0)}"/><text class="ax" x="${pl-5}" y="${Y(0)+4}" text-anchor="end">0</text>`:''}
+   ${lo<0||!zero?`<text class="ax" x="${pl-5}" y="${Y(lo)+4}" text-anchor="end">${esc(fmt(lo))}</text>`:''}
+   <text class="ax" x="${pl}" y="${h-4}">${esc(t(points[0][0]).slice(0,10))}</text>
+   <text class="ax" x="${w-pr}" y="${h-4}" text-anchor="end">${esc(t(points[points.length-1][0]).slice(0,10))}</text>`:'';
+  const id='c'+Math.random().toString(36).slice(2);
+  setTimeout(()=>hover(id,points,X,Y,w,fmt),0);
+  return `<div class="chart" id="${id}"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="chart">${ax}${a}<path class="ln" d="${d}"/>
+    <line class="xh" y1="${pt}" y2="${h-pb}" x1="-9" x2="-9"/><circle class="hd" r="4" cx="-9" cy="-9"/></svg><div class="tip"></div></div>`;
+}
+function hover(id,points,X,Y,w,fmt){const el=$(id);if(!el)return;const svg=el.querySelector('svg'),tip=el.querySelector('.tip'),
+  xh=svg.querySelector('.xh'),hd=svg.querySelector('.hd');
+  svg.addEventListener('mousemove',e=>{const b=svg.getBoundingClientRect(),x=(e.clientX-b.left)*w/b.width;let best=0,bd=1e9;
+    points.forEach((p,i)=>{const dd=Math.abs(X(i)-x);if(dd<bd){bd=dd;best=i}});const px=X(best),py=Y(points[best][1]);
+    xh.setAttribute('x1',px);xh.setAttribute('x2',px);hd.setAttribute('cx',px);hd.setAttribute('cy',py);
+    tip.textContent=t(points[best][0])+'  ·  '+fmt(points[best][1]);tip.style.display='block';
+    tip.style.left=Math.min(b.width-150,px*b.width/w+10)+'px';tip.style.top=(py*b.height/svg.viewBox.baseVal.height-10)+'px';});
+  svg.addEventListener('mouseleave',()=>{tip.style.display='none';xh.setAttribute('x1',-9);xh.setAttribute('x2',-9);hd.setAttribute('cx',-9)});}
+
+const trendChip=v=>v==='UPTREND'?'<span class="chip good">▲ růst</span>':v==='DOWNTREND'?'<span class="chip bad">▼ pokles</span>':
+  v==='SIDEWAYS'?'<span class="chip">► do strany</span>':'<span class="chip">? neznámý</span>';
+const volChip=v=>({LOW_VOL:'<span class="chip info">klidný</span>',NORMAL_VOL:'<span class="chip">běžná vol.</span>',
+  HIGH_VOL:'<span class="chip warn">⚠ vysoká vol.</span>',ABNORMAL_VOL:'<span class="chip bad">⛔ abnormální</span>'}[v]||'<span class="chip">vol ?</span>');
+const actChip=a=>a==='BUY'?'<span class="chip good">▲ BUY</span>':a==='SELL'?'<span class="chip bad">▼ SELL</span>':`<span class="chip">${esc(a)}</span>`;
+const table=(rows,cols,empty)=>rows&&rows.length?`<table><thead><tr>${cols.map(c=>`<th>${esc(c[1])}</th>`).join('')}</tr></thead><tbody>${
+  rows.map(r=>`<tr>${cols.map(c=>`<td>${c[2]?c[2](r):esc(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table>`:`<div class="empty">${esc(empty)}</div>`;
+
+function render(d){
+  last=d;const ok=d.health==='OK';
+  $('health').className='chip '+(ok?'good':'warn');$('health').textContent=ok?'✓ vše v pořádku':'⚠ vyžaduje pozornost';
+  $('mode').textContent=d.mode==='PAPER'?'PAPER režim · žádné příkazy brokerovi':d.mode;
+  const a=d.account||{};$('acct').className='chip '+(a.trade_mode==='DEMO'?'info':'bad');
+  $('acct').textContent=a.login?`${a.trade_mode} ${a.login} · ${Number(a.equity).toLocaleString(undefined,{maximumFractionDigits:2})} ${a.currency}`:'žádný účet';
+  $('problems').innerHTML=d.problems.length?`<div class="banner">⚠ ${d.problems.map(esc).join(' · ')}</div>`:'';
+  const ps=d.paper.stats,nx=(d.news.upcoming||[]).find(e=>e.minutes>=0);
+  const tiles=[
+    ['Výsledek paper',`<span class="${cls(ps.total_r)}">${sgn(ps.total_r)} R</span>`,`${esc(ps.closed_trades)} uzavřených · odhad ${sgn(ps.est_pnl)}`],
+    ['Úspěšnost',ps.win_rate==null?'–':(ps.win_rate*100).toFixed(0)+' %',`profit faktor ${esc(ps.profit_factor??'–')}`],
+    ['Otevřené obchody',d.paper.open.length,`${d.paper.open.filter(o=>o.r_multiple>0).length} v zisku`],
+    ['Strategie v testu',d.strategies.length,`${d.strategies.filter(s=>s.status==='VALIDATED').length} validovaných`],
+    ['Učení',Number(d.learning.trials).toLocaleString()+' testů',`${esc(d.learning.runs)} běhů · poslední ${t(d.learning.last)}`],
+    ['Další důležitá zpráva',nx?`za ${ago(nx.minutes)}`:'žádná do 24 h',nx?`${esc(nx.currency)} · ${esc(String(nx.name).slice(0,34))}`:''],
+    ['Drawdown (účet)',`${(a.drawdown_percent??0).toFixed(2)} %`,`denní ztráta ${(a.daily_loss_percent??0).toFixed(2)} %`],
+  ];
+  $('tiles').innerHTML=tiles.map(([k,v,s])=>`<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('markets').innerHTML=d.markets.map(m=>`<div class="card mk"><div style="display:flex;align-items:center;gap:8px">
+     <b style="font-size:16px">${esc(m.symbol)}</b>${m.open?'<span class="chip good">● otevřený</span>':'<span class="chip">○ zavřený</span>'}
+     <span class="right muted">spread ${esc(m.spread??'–')} b. · data ${esc(m.age_s??'–')} s</span></div>
+     <div class="px">${m.bid!=null?Number(m.bid).toFixed(m.digits):'–'} <span class="muted" style="font-size:14px;font-weight:400">/ ${m.ask!=null?Number(m.ask).toFixed(m.digits):'–'}</span></div>
+     ${Object.entries(m.regimes).sort().map(([tf,r])=>`<div class="row"><span class="chip" style="min-width:46px">${esc(tf)}</span>${trendChip(r.trend)}${volChip(r.vol)}</div>`).join('')}
+     ${line(m.history,{h:70,area:false,axes:false,zero:false,fmt:v=>v.toFixed(m.digits)})}<div class="lbl"><span>před 3 h</span><span>teď</span></div></div>`).join('');
+  $('open').innerHTML=d.paper.open.length?d.paper.open.map(o=>{const p=o.sl_tp_position,entry=(o.open_price-o.sl)/(o.tp-o.sl);
+    return `<div class="card trade"><div class="top">${actChip(o.side)}<b>${esc(o.symbol)}</b><span class="chip">${esc(o.timeframe)}</span>
+      <span class="right big ${cls(o.r_multiple)}">${sgn(o.r_multiple)} R</span></div>
+      <div class="muted" style="font-size:12px">${esc((o.candidate||'').slice(0,70))}</div>
+      <div class="why">Otevřeno, protože: ${esc((o.opened_because||'signál strategie').replace('CANDIDATE_NOT_VALIDATED: ',''))}</div>
+      <div class="why">Řízení obchodu: ${esc(o.manage||'')}</div>
+      <div style="display:flex;justify-content:space-between"><span>vstup <b>${esc(o.open_price)}</b></span><span class="${cls(o.pnl_points)}">${sgn(o.pnl_points,1)} b. · odhad ${sgn(o.est_pnl)}</span></div>
+      <div class="bar" title="kde je cena mezi stop lossem a take profitem">${entry>=0&&entry<=1?`<b style="left:${(entry*100).toFixed(1)}%"></b>`:''}${p!=null?`<i style="left:${(p*100).toFixed(1)}%"></i>`:''}</div>
+      <div class="lbl"><span>SL ${esc(o.sl)}</span><span>vstup</span><span>TP ${esc(o.tp)}</span></div>
+      <div class="lbl"><span>otevřeno ${ago(o.age_minutes)}</span><span>časový stop ${ago(o.max_hold_minutes)}</span></div>
+      <div class="prog"><span style="width:${Math.min(100,100*o.age_minutes/o.max_hold_minutes).toFixed(0)}%"></span></div></div>`}).join('')
+    :'<div class="card empty">Žádný otevřený obchod. Bot čeká na signál strategie při zavření svíčky (M15 každých 15 min, H1 každou hodinu, H4/D1 zřídka).</div>';
+  $('equity').innerHTML=line(d.paper.curve.length?[[d.paper.curve[0][0],0],...d.paper.curve]:[],{h:200});
+  $('closed').innerHTML=table(d.paper.closed,[['close_time','Zavřeno',r=>esc(t(r.close_time))],['symbol','Pár'],['side','Směr',r=>actChip(r.side)],
+    ['timeframe','TF'],['exit_reason','Výstup'],['r_multiple','R',r=>`<b class="${cls(r.r_multiple)}">${sgn(r.r_multiple)}</b>`],
+    ['est_pnl','Odhad P&L',r=>`<span class="${cls(r.est_pnl)}">${sgn(r.est_pnl)}</span>`]],'Zatím žádný uzavřený obchod.');
+  renderStrategies();renderWatch();
+  $('decisions').innerHTML=table(d.decisions,[['ts','Čas',r=>esc(t(r.ts).slice(11))],['symbol','Pár'],['tf','TF'],['action','Akce',r=>actChip(r.action)],
+    ['reason','Proč',r=>`<span class="muted">${esc((r.reason||'').replace('CANDIDATE_NOT_VALIDATED: ',''))}</span>`]],'Zatím žádné rozhodnutí.');
+  $('news').innerHTML=table(d.news.upcoming,[['minutes','Za',r=>r.minutes<=30&&r.minutes>=-30?`<span class="chip warn">⚠ ${ago(Math.abs(r.minutes))}</span>`:esc(ago(r.minutes))],
+    ['currency','Měna'],['name','Událost'],['forecast','Prognóza'],['previous','Předchozí']],`Žádná důležitá událost v příštích 24 h (kalendář ${d.news.age_minutes==null?'nepřijat':'aktualizován před '+Math.round(d.news.age_minutes)+' min'}).`);
+  const imp=i=>i==='HIGH'?'<span class="chip bad">⛔ vysoký</span>':i==='MEDIUM'?'<span class="chip warn">střední</span>':'<span class="chip">nízký</span>';
+  $('headlines').innerHTML=table(d.headlines,[['age_minutes','Před',r=>esc(ago(r.age_minutes))],['source','Zdroj',r=>`<b>${esc(r.source)}</b> <span class="muted">${esc(r.currency)}</span>`],
+    ['impact','Dopad',r=>imp(r.impact)],['title','Titulek',r=>/^https:\/\//.test(r.link||'')?`<a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>`:esc(r.title)]],
+    'Zatím žádné zprávy (stahují se každých 10 min).');
+  const L=d.learning;$('learning').innerHTML=`<div>${esc(L.runs)} výzkumných běhů · <b>${Number(L.trials).toLocaleString()}</b> otestovaných konfigurací ·
+    <span class="chip ${L.passed?'good':''}">${esc(L.passed)} validováno</span></div><div class="muted" style="margin-top:6px">poslední běh ${esc(t(L.last))}
+    (${esc(L.last_trials??'–')} testů, ${esc(L.duration_s??'–')} s) · ML modely: ${Object.entries(L.models||{}).map(([k,v])=>esc(k.toLowerCase())+' '+v).join(', ')||'žádné'}</div>`;
+  $('broker').innerHTML=table(d.broker_positions,[['open_time','Otevřeno',r=>esc(t(r.open_time))],['symbol','Pár'],['side','Směr',r=>actChip(r.side)],
+    ['status','Stav'],['profit','Zisk',r=>`<span class="${cls(r.profit)}">${sgn(r.profit)}</span>`]],'Žádné - zatím žádná strategie neprošla validací (paper režim).');
+  $('errors').innerHTML=d.errors.length?table(d.errors,[['ts','Čas',r=>esc(t(r.ts))],['source','Zdroj'],['message','Zpráva']],''):'<span class="chip good">✓ žádné</span>';
+}
+function renderWatch(){
+  const d=last,pairs=['ALL',...new Set(d.watch.map(w=>w.symbol))];
+  $('wflt').innerHTML=pairs.map(p=>`<button class="${p===wfilter?'on':''}" data-p="${esc(p)}">${esc(p==='ALL'?'vše':p)}</button>`).join('');
+  $('wflt').querySelectorAll('button').forEach(b=>b.onclick=()=>{wfilter=b.dataset.p;renderWatch()});
+  const ws=d.watch.filter(w=>wfilter==='ALL'||w.symbol===wfilter).sort((a,b)=>(b.in_trade-a.in_trade)||((a.seconds_to_next??9e9)-(b.seconds_to_next??9e9)));
+  $('watch').innerHTML=ws.length?ws.map(w=>{const ld=w.last_decision;const kind=w.in_trade?'trade':w.blocked?'blocked':'';
+    const stc=w.in_trade?'<span class="chip info">● v obchodě</span>':w.blocked?'<span class="chip warn">⏸ blokováno</span>':'<span class="chip">⏳ čeká na signál</span>';
+    const reg=w.regime?trendChip(w.regime.trend)+volChip(w.regime.vol):'';
+    return `<div class="card w ${kind}"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <b>${esc(w.symbol)}</b><span class="chip">${esc(w.timeframe)}</span>${stc}<span class="right muted" style="font-size:12px">další svíčka za
+      <span class="cd" data-close="${esc(w.next_bar_close||'')}">${fmtCd(w.seconds_to_next)}</span></span></div>
+      <div class="rule">${esc(w.rule)}</div><div class="ex">Výstup: ${esc(w.exits)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${reg}${w.regime_filter?`<span class="chip info">filtr režimu: ${esc((w.regime_filter.trend||[]).join('/'))}</span>`:''}</div>
+      <div class="st">${esc(w.state)}</div>
+      <div class="why">${ld?`Poslední rozhodnutí ${esc(t(ld.ts).slice(11))}: ${actChip(ld.action)} ${esc((ld.reason||'').replace('CANDIDATE_NOT_VALIDATED: ',''))}`:'Zatím žádné rozhodnutí (čeká na první uzavřenou svíčku).'}</div></div>`}).join('')
+    :'<div class="card empty">Žádná strategie není vybraná - výzkum běží automaticky.</div>';
+}
+function renderStrategies(){
+  const d=last;const pairs=['ALL',...new Set(d.strategies.map(s=>s.symbol))];
+  $('flt').innerHTML=pairs.map(p=>`<button class="${p===filter?'on':''}" data-p="${esc(p)}">${esc(p==='ALL'?'vše':p)}</button>`).join('');
+  $('flt').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.p;renderStrategies()});
+  const rows=d.strategies.filter(s=>filter==='ALL'||s.symbol===filter);
+  $('strategies').innerHTML=rows.length?`<table><thead><tr><th>Pár</th><th>TF</th><th>Strategie</th><th>Role</th><th>Backtest obchodů</th>
+    <th>Backtest R/obchod</th><th>Paper uzavřeno</th><th>Paper R</th><th>Stav</th></tr></thead><tbody>${rows.map((s,i)=>{const k=s.symbol+'|'+s.candidate;
+    return `<tr class="click" data-k="${esc(k)}"><td><b>${esc(s.symbol)}</b></td><td>${esc(s.timeframe)}</td><td>${esc(s.candidate.slice(0,64))}</td>
+    <td><span class="chip ${s.role==='CHAMPION'?'info':''}">${esc(s.role||'–')}</span></td><td>${esc(s.oos_trades)}</td>
+    <td class="${cls(s.oos_expectancy_r)}">${sgn(s.oos_expectancy_r,3)}</td><td>${esc(s.paper.closed)}${s.paper.open?' <span class="chip info">+'+esc(s.paper.open)+' otevř.</span>':''}</td>
+    <td class="${cls(s.paper.total_r)}">${sgn(s.paper.total_r)}</td>
+    <td>${s.degraded?'<span class="chip bad">⛔ pozastaveno</span>':s.status==='VALIDATED'?'<span class="chip good">✓ validováno</span>':'<span class="chip warn">jen paper</span>'}</td></tr>
+    ${openRow===k?`<tr class="detail"><td colspan="9"><div class="muted" style="font-size:12px">Backtest na obdobích mimo trénink (walk-forward, po nákladech) · ${esc(s.dataset||'')} - výzkum, ne živé výsledky</div>${line(s.oos_curve,{h:180})}</td></tr>`:''}`}).join('')}</tbody></table>`
+    :'<div class="empty">Zatím žádná vybraná strategie - výzkum běží automaticky.</div>';
+  $('strategies').querySelectorAll('tr.click').forEach(r=>r.onclick=()=>{openRow=openRow===r.dataset.k?null:r.dataset.k;renderStrategies()});
+}
+async function tick(){
+  let d;
+  try{const r=await fetch('/api/dashboard',{cache:'no-store'});if(!r.ok)throw new Error(r.status);d=await r.json();}
+  catch(e){$('live').innerHTML='<span class="dot off"></span><span>bridge neběží - spusť make start</span>';$('live').className='chip bad';return;}
+  try{
+    const keep=[...document.querySelectorAll('.feed')].map(f=>f.scrollTop);   // keep scroll positions across refreshes
+    if(!document.querySelector('.chart:hover'))render(d);                     // do not redraw under the mouse (tooltip)
+    document.querySelectorAll('.feed').forEach((f,i)=>f.scrollTop=keep[i]||0);
+    $('live').innerHTML='<span class="dot"></span><span>živě</span>';$('live').className='chip good';
+    $('clock').textContent='aktualizováno '+new Date().toLocaleTimeString()+' · data '+t(d.now)+' UTC';}
+  catch(e){console.error('render failed',e);$('live').innerHTML='<span class="dot off"></span><span>chyba zobrazení (viz konzole)</span>';$('live').className='chip warn';}
+}
+tick();setInterval(tick,2000);
+</script>
+</body>
+</html>

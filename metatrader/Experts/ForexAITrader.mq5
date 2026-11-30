@@ -18,7 +18,7 @@
 #define HARD_MAX_OPEN_POSITIONS      3
 #define HARD_MAX_SPREAD_POINTS       50
 #define HARD_MAX_SMOKE_HOLD_SECONDS  60
-#define EA_VERSION                   "1.00"
+#define EA_VERSION                   "1.10"
 
 enum ENUM_BRIDGE_TRANSPORT
   {
@@ -32,7 +32,7 @@ input string InpApiBase              = "http://127.0.0.1:8765";
 input string InpApiToken             = "";
 input int    InpHttpTimeoutMs        = 3000;
 input int    InpTimerSeconds         = 2;
-input int    InpBarsToSend           = 100;
+input int    InpBarsToSend           = 300;
 input ENUM_TIMEFRAMES InpTimeframe   = PERIOD_M15;
 //--- identity / permissions
 input long   InpMagic                = 26112701;
@@ -50,6 +50,22 @@ input int    InpMinSlPoints          = 50;
 input int    InpMaxSlPoints          = 1000;
 input int    InpDeviationPoints      = 10;
 input int    InpMaxTickAgeSeconds    = 120;
+//--- symbols strategy orders may use (each still passes every EA risk check); the smoke test uses the chart symbol only
+input string InpTradeSymbols         = "EURUSD,GBPUSD,USDJPY";
+//--- live data streaming (market data for paper trading / strategy evaluation)
+input string InpStreamSymbols        = "EURUSD,GBPUSD,USDJPY";
+input string InpStreamTimeframes     = "M15,H1,H4";
+//--- economic calendar export (MT5 built-in calendar; read-only)
+input string InpCalendarCurrencies   = "USD,EUR,GBP,JPY";
+input int    InpCalendarHistoryYears = 5;
+input int    InpCalendarEveryMinutes = 10;      // 0 disables the export
+//--- automatic broker history export (read-only; Common Files\ForexAITrader\history, converted to Parquet by Python)
+input string InpHistorySymbols       = "EURUSD,GBPUSD,USDJPY";
+input string InpHistoryTimeframes    = "M15,H1,H4";
+input int    InpHistoryYears         = 5;
+input string InpHistoryExtraSymbols  = "";      // research-only symbols (exported, not streamed or traded)
+input string InpHistoryExtraTimeframes = "H4,D1";
+input int    InpHistoryEveryHours    = 24;      // 0 disables the export
 //--- tester-only baseline (WebRequest is unavailable in Strategy Tester)
 input int    InpTesterFastMA         = 10;
 input int    InpTesterSlowMA         = 30;
@@ -58,17 +74,34 @@ input int    InpTesterTpPoints       = 300;
 
 CTrade   g_trade;
 string   g_sym;
+string   g_ctx;            // symbol of the signal / position being handled (order functions and reports use it)
+ulong    g_wTickets[];     // own positions seen on the previous timer tick (broker-side close detection)
+long     g_wPosIds[];
+string   g_wComments[], g_wSyms[], g_wSides[];
+double   g_wVols[];
+bool     g_wInit = false;
 bool     g_tester = false;
 string   g_processed[];
 string   g_pendingReports[];
 datetime g_lastHeartbeat = 0;
 datetime g_lastAccount   = 0;
-datetime g_lastBarSent   = 0;
 int      g_srvOffset     = 0;
 int      g_maFast = INVALID_HANDLE, g_maSlow = INVALID_HANDLE;
 datetime g_testerLastBar = 0;
 string   g_lastHttpError = "";
 int      g_msgSeq        = 0;
+datetime g_initTime      = 0;
+string   g_streamKeys[];
+datetime g_streamLast[];
+string   g_calJobs[];
+int      g_calNext       = -1;
+datetime g_calLastRecent = 0;
+bool     g_calHistDone   = false;
+string   g_histJobs[];
+int      g_histNext      = -1;    // -1 = idle
+int      g_histAttempt   = 0;
+datetime g_histLastRun   = 0;
+int      g_histOk        = 0;
 
 //+------------------------------------------------------------------+
 //| Utilities                                                        |
@@ -293,7 +326,11 @@ int FileTransport(string method, string path, string body, string &response)
      {
       if(StringFind(path, "/signals") != 0)
          return 404;
-      string fn = "ForexAITrader\\bridge\\in\\signals_" + g_sym + ".json";
+      string psym = g_sym;
+      int q = StringFind(path, "symbol=");
+      if(q >= 0)
+         psym = StringSubstr(path, q + 7);
+      string fn = "ForexAITrader\\bridge\\in\\signals_" + psym + ".json";
       if(!FileIsExist(fn, FileScope()))
          return 404;
       int h = FileOpen(fn, FILE_READ | FILE_TXT | FileScope() | FILE_ANSI | FILE_SHARE_READ | FILE_SHARE_WRITE);
@@ -408,13 +445,13 @@ void FlushReports()
 void Report(string signalId, string phase, string status, uint retcode, ulong ticket, long positionId,
             string side, double volume, double price, double sl, double tp, double profit, string message)
   {
-   int dg = (int)SymbolInfoInteger(g_sym, SYMBOL_DIGITS);
+   int dg = (int)SymbolInfoInteger(g_ctx, SYMBOL_DIGITS);
    string rid = signalId + "-" + phase;
    if(status != "OK")
       rid += "-" + status + "-" + IntegerToString((long)TimeGMT()) + "-" + IntegerToString(GetTickCount() % 100000);
    string j = "{" + JS("report_id", rid) + "," + JS("signal_id", signalId) + "," +
               JS("phase", phase) + "," + JS("status", status) + "," + JI("retcode", retcode) + "," +
-              JI("ticket", (long)ticket) + "," + JI("position_id", positionId) + "," + JS("symbol", g_sym) + "," +
+              JI("ticket", (long)ticket) + "," + JI("position_id", positionId) + "," + JS("symbol", g_ctx) + "," +
               JS("side", side) + "," + JD("volume", volume, 2) + "," + JD("price", price, dg) + "," +
               JD("sl", sl, dg) + "," + JD("tp", tp, dg) + "," + JD("profit", profit, 2) + "," +
               JS("message", message) + "," + JS("server_time", IsoUtc(TimeGMT())) + "}";
@@ -523,28 +560,28 @@ bool PreTradeChecks(string action, int slPoints, int tpPoints, double &volume, s
    if(!AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))             { why = "account trading not allowed"; return false; }
    if(!AccountInfoInteger(ACCOUNT_TRADE_EXPERT))              { why = "expert trading not allowed for account"; return false; }
    if(action != "BUY" && action != "SELL")                    { why = "unsupported action " + action; return false; }
-   if(!IsMarketOpen(g_sym))                                   { why = "market closed or no fresh ticks"; return false; }
-   int spread = (int)SymbolInfoInteger(g_sym, SYMBOL_SPREAD);
+   if(!IsMarketOpen(g_ctx))                                   { why = "market closed or no fresh ticks"; return false; }
+   int spread = (int)SymbolInfoInteger(g_ctx, SYMBOL_SPREAD);
    if(spread > EffMaxSpread())                                { why = "spread " + IntegerToString(spread) + " too high"; return false; }
    if(slPoints < InpMinSlPoints || slPoints > InpMaxSlPoints) { why = "stop loss distance out of bounds"; return false; }
    if(tpPoints <= 0)                                          { why = "take profit required"; return false; }
-   int stopsLevel = (int)SymbolInfoInteger(g_sym, SYMBOL_TRADE_STOPS_LEVEL);
+   int stopsLevel = (int)SymbolInfoInteger(g_ctx, SYMBOL_TRADE_STOPS_LEVEL);
    if(slPoints <= stopsLevel || tpPoints <= stopsLevel)       { why = "SL/TP inside broker stops level"; return false; }
    double dl, dd;
    UpdateRiskState(dl, dd);
    if(dl >= EffDailyLoss())                                   { why = "daily loss limit reached"; return false; }
    if(dd >= EffDrawdown())                                    { why = "total drawdown limit reached"; return false; }
    if(OwnPositions() >= EffMaxPos())                          { why = "max open positions reached"; return false; }
-   if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING && PositionSelect(g_sym))
+   if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING && PositionSelect(g_ctx))
                                                               { why = "netting account with existing position on symbol"; return false; }
-   volume = VolumeForRisk(g_sym, slPoints, why);
+   volume = VolumeForRisk(g_ctx, slPoints, why);
    if(volume <= 0)
       return false;
    MqlTick tick;
-   if(!SymbolInfoTick(g_sym, tick))                           { why = "no tick"; return false; }
+   if(!SymbolInfoTick(g_ctx, tick))                           { why = "no tick"; return false; }
    double margin = 0.0;
    ENUM_ORDER_TYPE ot = action == "BUY" ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-   if(!OrderCalcMargin(ot, g_sym, volume, action == "BUY" ? tick.ask : tick.bid, margin))
+   if(!OrderCalcMargin(ot, g_ctx, volume, action == "BUY" ? tick.ask : tick.bid, margin))
                                                               { why = "margin calculation failed"; return false; }
    double eq = AccountInfoDouble(ACCOUNT_EQUITY);
    double freeAfter = AccountInfoDouble(ACCOUNT_MARGIN_FREE) - margin;
@@ -558,6 +595,9 @@ bool PreTradeChecks(string action, int slPoints, int tpPoints, double &volume, s
 // Close and verify the position is gone. Latches the kill switch if it cannot be closed.
 bool CloseVerified(ulong ticket)
   {
+   if(PositionSelectByTicket(ticket))
+      g_trade.SetTypeFillingBySymbol(PositionGetString(POSITION_SYMBOL));
+   ForgetWatched(ticket);
    g_trade.PositionClose(ticket, InpDeviationPoints);
    for(int i = 0; i < 20; i++)
      {
@@ -574,15 +614,16 @@ bool CloseVerified(ulong ticket)
 bool OpenPosition(string signalId, string action, int slPoints, int tpPoints, double volume, string comment, ulong &posTicket)
   {
    posTicket = 0;
+   g_trade.SetTypeFillingBySymbol(g_ctx);
    MqlTick tick;
-   SymbolInfoTick(g_sym, tick);
-   double point = SymbolInfoDouble(g_sym, SYMBOL_POINT);
-   int dg = (int)SymbolInfoInteger(g_sym, SYMBOL_DIGITS);
+   SymbolInfoTick(g_ctx, tick);
+   double point = SymbolInfoDouble(g_ctx, SYMBOL_POINT);
+   int dg = (int)SymbolInfoInteger(g_ctx, SYMBOL_DIGITS);
    bool buy = action == "BUY";
    double price = buy ? tick.ask : tick.bid;
    double sl = NormalizeDouble(buy ? price - slPoints * point : price + slPoints * point, dg);
    double tp = NormalizeDouble(buy ? price + tpPoints * point : price - tpPoints * point, dg);
-   bool sent = buy ? g_trade.Buy(volume, g_sym, price, sl, tp, comment) : g_trade.Sell(volume, g_sym, price, sl, tp, comment);
+   bool sent = buy ? g_trade.Buy(volume, g_ctx, price, sl, tp, comment) : g_trade.Sell(volume, g_ctx, price, sl, tp, comment);
    uint rc = g_trade.ResultRetcode();
    ulong order = g_trade.ResultOrder();
    // Never assume failure on an ambiguous response: reconcile with broker state first.
@@ -633,6 +674,8 @@ bool ClosePosition(string signalId, ulong posTicket, string side)
      }
    long posId = PositionGetInteger(POSITION_IDENTIFIER);
    double vol = PositionGetDouble(POSITION_VOLUME);
+   g_trade.SetTypeFillingBySymbol(PositionGetString(POSITION_SYMBOL));
+   ForgetWatched(posTicket);   // this close is reported here; the broker-close watcher must not report it again
    g_trade.PositionClose(posTicket, InpDeviationPoints);
    uint rc = g_trade.ResultRetcode();
    bool closed = false;
@@ -714,19 +757,21 @@ void ReplayReports()
 
 void EnsureProtection()
   {
-   double point = SymbolInfoDouble(g_sym, SYMBOL_POINT);
-   int dg = (int)SymbolInfoInteger(g_sym, SYMBOL_DIGITS);
    for(int i = PositionsTotal() - 1; i >= 0; i--)
      {
       ulong t = PositionGetTicket(i);
-      if(t == 0 || PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != g_sym)
+      if(t == 0 || PositionGetInteger(POSITION_MAGIC) != InpMagic)   // every own position, on any symbol
          continue;
       if(PositionGetDouble(POSITION_SL) > 0)
          continue;
+      string psym = PositionGetString(POSITION_SYMBOL);
+      double point = SymbolInfoDouble(psym, SYMBOL_POINT);
+      int dg = (int)SymbolInfoInteger(psym, SYMBOL_DIGITS);
       bool buy = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
       double op = PositionGetDouble(POSITION_PRICE_OPEN);
       double sl = NormalizeDouble(buy ? op - InpMaxSlPoints * point : op + InpMaxSlPoints * point, dg);
       double tp = PositionGetDouble(POSITION_TP);
+      g_trade.SetTypeFillingBySymbol(psym);
       if(!g_trade.PositionModify(t, sl, tp))
         {
          LogEvent("CRITICAL", "protect", "unprotected own position " + IntegerToString((long)t) + " could not be protected; closing");
@@ -766,7 +811,37 @@ string JGet(const string obj, const string key)
    return StringSubstr(obj, p, e2 - p);
   }
 
+bool InList(string list, string item)
+  {
+   string parts[];
+   int n = StringSplit(list, ',', parts);
+   for(int i = 0; i < n; i++)
+     {
+      StringTrimLeft(parts[i]);
+      StringTrimRight(parts[i]);
+      if(parts[i] == item)
+         return true;
+     }
+   return false;
+  }
+
+// Smoke test: chart symbol only. Strategy orders and closes: symbols in InpTradeSymbols that the terminal knows.
+bool TradeSymbolAllowed(string sym, string kind)
+  {
+   if(kind == "SMOKE_TEST")
+      return sym == g_sym;
+   return (sym == g_sym || InList(InpTradeSymbols, sym)) && SymbolSelect(sym, true);
+  }
+
 void ProcessSignal(const string obj)
+  {
+   string sym = JGet(obj, "symbol");
+   g_ctx = StringLen(sym) > 0 ? sym : g_sym;
+   ProcessSignalCore(obj);
+   g_ctx = g_sym;
+  }
+
+void ProcessSignalCore(const string obj)
   {
    string id      = JGet(obj, "signal_id");
    string action  = JGet(obj, "action");
@@ -780,9 +855,18 @@ void ProcessSignal(const string obj)
    if(StringLen(id) == 0 || IsProcessed(id))
       return;
    MarkProcessed(id);   // at-most-once: persisted BEFORE any order is sent
-   if(sym != g_sym)                                  { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "symbol mismatch"); return; }
+   if(!TradeSymbolAllowed(sym, kind))                { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "symbol not allowed for " + kind); return; }
    if((long)TimeGMT() > expires)                     { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "signal expired"); return; }
    if((long)TimeGMT() > expires - 5)                 { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "signal too close to expiry"); return; }
+   if(kind == "CLOSE")   // closing an own position only reduces risk: allowed even when strategy entries are off
+     {
+      string target = JGet(obj, "target");
+      ulong ct = StringLen(target) > 0 ? FindOwnPosition(0, target) : 0;
+      if(ct == 0)                                    { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "close target not found (already closed?)"); return; }
+      if(PositionGetString(POSITION_SYMBOL) != sym)  { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "close target symbol mismatch"); return; }
+      ClosePosition(id, ct, PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? "BUY" : "SELL");
+      return;
+     }
    if(kind == "SMOKE_TEST" && SmokeDone())           { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "smoke test already done for this login (EA latch)"); return; }
    if(kind == "SMOKE_TEST" && !InpAllowSmokeTest)    { Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "smoke test not allowed by EA"); return; }
    if(kind == "STRATEGY" && !InpAllowStrategyTrading){ Report(id, "REJECT", "REJECTED", 0, 0, 0, action, 0, 0, 0, 0, 0, "strategy trading not allowed by EA"); return; }
@@ -809,8 +893,22 @@ void ProcessSignal(const string obj)
 
 void PollSignals()
   {
+   PollSignalsFor(g_sym);
+   string parts[];
+   int n = StringSplit(InpTradeSymbols, ',', parts);
+   for(int i = 0; i < n; i++)
+     {
+      StringTrimLeft(parts[i]);
+      StringTrimRight(parts[i]);
+      if(StringLen(parts[i]) > 0 && parts[i] != g_sym)
+         PollSignalsFor(parts[i]);
+     }
+  }
+
+void PollSignalsFor(string sym)
+  {
    string resp;
-   int code = Http("GET", "/signals?symbol=" + g_sym, "", resp);
+   int code = Http("GET", "/signals?symbol=" + sym, "", resp);
    if(code != 200)
       return;
    int a = StringFind(resp, "\"signals\":[");
@@ -833,6 +931,78 @@ void PollSignals()
       ProcessSignal(StringSubstr(arr, s, e - s + 1));
       p = e + 1;
      }
+  }
+
+// Own positions that disappeared since the last tick (server-side SL/TP, stop-out, manual close) are reported as
+// CLOSE with the realized result under the opening signal id. Closes the EA performs itself are reported where they
+// happen and removed from the watch list first (ForgetWatched), so they are not reported twice.
+void ForgetWatched(ulong ticket)
+  {
+   for(int i = 0; i < ArraySize(g_wTickets); i++)
+      if(g_wTickets[i] == ticket)
+         g_wComments[i] = "";   // no FAT- prefix -> skipped by WatchOwnPositions
+  }
+
+void WatchOwnPositions()
+  {
+   ulong t2[];
+   long p2[];
+   string c2[], s2[], d2[];
+   double v2[];
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      ulong t = PositionGetTicket(i);
+      if(t == 0 || PositionGetInteger(POSITION_MAGIC) != InpMagic)
+         continue;
+      int n = ArraySize(t2);
+      ArrayResize(t2, n + 1); ArrayResize(p2, n + 1); ArrayResize(c2, n + 1);
+      ArrayResize(s2, n + 1); ArrayResize(d2, n + 1); ArrayResize(v2, n + 1);
+      t2[n] = t;
+      p2[n] = PositionGetInteger(POSITION_IDENTIFIER);
+      c2[n] = PositionGetString(POSITION_COMMENT);
+      s2[n] = PositionGetString(POSITION_SYMBOL);
+      d2[n] = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? "BUY" : "SELL";
+      v2[n] = PositionGetDouble(POSITION_VOLUME);
+     }
+   if(g_wInit)
+     {
+      for(int i = 0; i < ArraySize(g_wTickets); i++)
+        {
+         bool still = false;
+         for(int k = 0; k < ArraySize(t2) && !still; k++)
+            still = t2[k] == g_wTickets[i];
+         string c = g_wComments[i];
+         if(still || (StringFind(c, "FAT-STR-") != 0 && StringFind(c, "FAT-SMK-") != 0))
+            continue;
+         double price = 0, profit = 0;
+         string why = "closed at broker";
+         if(HistorySelectByPosition(g_wPosIds[i]))
+           {
+            for(int d = HistoryDealsTotal() - 1; d >= 0; d--)
+              {
+               ulong dt = HistoryDealGetTicket(d);
+               profit += HistoryDealGetDouble(dt, DEAL_PROFIT) + HistoryDealGetDouble(dt, DEAL_SWAP) + HistoryDealGetDouble(dt, DEAL_COMMISSION);
+               if(HistoryDealGetInteger(dt, DEAL_ENTRY) == DEAL_ENTRY_OUT && price == 0)
+                 {
+                  price = HistoryDealGetDouble(dt, DEAL_PRICE);
+                  long r = HistoryDealGetInteger(dt, DEAL_REASON);
+                  why = r == DEAL_REASON_SL ? "SL hit at broker" : r == DEAL_REASON_TP ? "TP hit at broker" :
+                        r == DEAL_REASON_SO ? "stop out" : r == DEAL_REASON_EXPERT ? "closed by EA" : "closed manually/other";
+                 }
+              }
+           }
+         g_ctx = g_wSyms[i];
+         Report(StringSubstr(c, 8), "CLOSE", "OK", 0, g_wTickets[i], g_wPosIds[i], g_wSides[i], g_wVols[i], price, 0, 0, profit, why);
+         g_ctx = g_sym;
+        }
+     }
+   ArrayCopy(g_wTickets, t2); ArrayResize(g_wTickets, ArraySize(t2));
+   ArrayCopy(g_wPosIds, p2);  ArrayResize(g_wPosIds, ArraySize(p2));
+   ArrayCopy(g_wComments, c2); ArrayResize(g_wComments, ArraySize(c2));
+   ArrayCopy(g_wSyms, s2);    ArrayResize(g_wSyms, ArraySize(s2));
+   ArrayCopy(g_wSides, d2);   ArrayResize(g_wSides, ArraySize(d2));
+   ArrayCopy(g_wVols, v2);    ArrayResize(g_wVols, ArraySize(v2));
+   g_wInit = true;
   }
 
 //+------------------------------------------------------------------+
@@ -887,20 +1057,21 @@ void SendAccountState()
    Http("POST", "/account-state", j, r);
   }
 
-void SendMarketData()
+int SendMarketDataFor(string sym, ENUM_TIMEFRAMES tf, string tfName, bool withBars)
   {
    MqlTick tick;
-   if(!SymbolInfoTick(g_sym, tick) || tick.bid <= 0)
-      return;
-   int dg = (int)SymbolInfoInteger(g_sym, SYMBOL_DIGITS);
-   double tv = SymbolInfoDouble(g_sym, SYMBOL_TRADE_TICK_VALUE);
+   if(!SymbolInfoTick(sym, tick) || tick.bid <= 0)
+      return -1;
+   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double tv = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
    string bars = "";
-   datetime lastClosed = iTime(g_sym, InpTimeframe, 1);
-   if(lastClosed != g_lastBarSent)
+   if(withBars)
      {
       MqlRates rates[];
       ArraySetAsSeries(rates, false);
-      int n = CopyRates(g_sym, InpTimeframe, 1, InpBarsToSend, rates);   // closed bars only, oldest first
+      int n = CopyRates(sym, tf, 1, InpBarsToSend, rates);   // closed bars only, oldest first
+      if(n <= 0)
+         return -1;
       for(int i = 0; i < n; i++)
         {
          if(i > 0)
@@ -910,20 +1081,190 @@ void SendMarketData()
                  JI("sp", rates[i].spread) + "}";
         }
      }
-   string j = "{" + JS("ea_id", "ForexAITrader-" + EA_VERSION) + "," + JS("symbol", g_sym) + "," +
-              JS("timeframe", StringSubstr(EnumToString(InpTimeframe), 7)) + "," + JS("server_time", IsoUtc(TimeGMT())) + "," +
+   string j = "{" + JS("ea_id", "ForexAITrader-" + EA_VERSION) + "," + JS("symbol", sym) + "," +
+              JS("timeframe", tfName) + "," + JS("server_time", IsoUtc(TimeGMT())) + "," +
               JS("tick_time", IsoUtc(ToUtc(tick.time))) + "," + JD("bid", tick.bid, dg) + "," + JD("ask", tick.ask, dg) + "," +
-              JD("point", SymbolInfoDouble(g_sym, SYMBOL_POINT), 10) + "," + JI("digits", dg) + "," +
-              JI("spread_points", SymbolInfoInteger(g_sym, SYMBOL_SPREAD)) + "," +
-              JD("tick_size", SymbolInfoDouble(g_sym, SYMBOL_TRADE_TICK_SIZE), 10) + "," + JD("tick_value", tv > 0 ? tv : 1e-9, 10) + "," +
-              JD("volume_min", SymbolInfoDouble(g_sym, SYMBOL_VOLUME_MIN), 4) + "," + JD("volume_max", SymbolInfoDouble(g_sym, SYMBOL_VOLUME_MAX), 4) + "," +
-              JD("volume_step", SymbolInfoDouble(g_sym, SYMBOL_VOLUME_STEP), 4) + "," + JB("market_open", IsMarketOpen(g_sym)) + "," +
-              JB("trade_allowed", SymbolInfoInteger(g_sym, SYMBOL_TRADE_MODE) == SYMBOL_TRADE_MODE_FULL) + "," +
+              JD("point", SymbolInfoDouble(sym, SYMBOL_POINT), 10) + "," + JI("digits", dg) + "," +
+              JI("spread_points", SymbolInfoInteger(sym, SYMBOL_SPREAD)) + "," +
+              JD("tick_size", SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE), 10) + "," + JD("tick_value", tv > 0 ? tv : 1e-9, 10) + "," +
+              JD("volume_min", SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), 4) + "," + JD("volume_max", SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX), 4) + "," +
+              JD("volume_step", SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP), 4) + "," + JB("market_open", IsMarketOpen(sym)) + "," +
+              JB("trade_allowed", SymbolInfoInteger(sym, SYMBOL_TRADE_MODE) == SYMBOL_TRADE_MODE_FULL) + "," +
               "\"bars\":[" + bars + "]}";
    string r;
-   int code = Http("POST", "/market-data", j, r);
-   if(code == 200 && StringLen(bars) > 0)
-      g_lastBarSent = lastClosed;
+   return Http("POST", "/market-data", j, r);
+  }
+
+int StreamIndex(string key)
+  {
+   for(int i = 0; i < ArraySize(g_streamKeys); i++)
+      if(g_streamKeys[i] == key)
+         return i;
+   int n = ArraySize(g_streamKeys);
+   ArrayResize(g_streamKeys, n + 1);
+   ArrayResize(g_streamLast, n + 1);
+   g_streamKeys[n] = key;
+   g_streamLast[n] = 0;
+   return n;
+  }
+
+// One tick message per symbol per timer cycle; on a newly closed bar the message for that timeframe carries bars.
+void SendMarketData()
+  {
+   string syms[], tfs[];
+   int ns = StringSplit(InpStreamSymbols, ',', syms);
+   int nt = StringSplit(InpStreamTimeframes, ',', tfs);
+   if(nt <= 0)
+     {
+      ArrayResize(tfs, 1);
+      tfs[0] = StringSubstr(EnumToString(InpTimeframe), 7);
+      nt = 1;
+     }
+   bool chartIncluded = false;
+   for(int i = 0; i <= ns; i++)
+     {
+      string sym = i < ns ? syms[i] : g_sym;   // the chart symbol is always streamed (smoke test / risk checks)
+      StringTrimLeft(sym);
+      StringTrimRight(sym);
+      if(i < ns && sym == g_sym)
+         chartIncluded = true;
+      if(i == ns && chartIncluded)
+         break;
+      if(sym == "" || !SymbolSelect(sym, true))
+         continue;
+      bool sent = false;
+      for(int k = 0; k < nt; k++)
+        {
+         string tfName = tfs[k];
+         StringTrimLeft(tfName);
+         StringTrimRight(tfName);
+         ENUM_TIMEFRAMES tf = TfFromString(tfName);
+         if(tf == PERIOD_CURRENT)
+            continue;
+         int idx = StreamIndex(sym + "|" + tfName);
+         datetime lastClosed = iTime(sym, tf, 1);
+         if(lastClosed > 0 && lastClosed != g_streamLast[idx])
+           {
+            if(SendMarketDataFor(sym, tf, tfName, true) == 200)
+               g_streamLast[idx] = lastClosed;
+            sent = true;
+           }
+        }
+      if(!sent)
+        {
+         string tf0 = tfs[0];
+         StringTrimLeft(tf0);
+         StringTrimRight(tf0);
+         SendMarketDataFor(sym, TfFromString(tf0), tf0, false);
+        }
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Economic calendar export (MT5 built-in calendar, read-only)      |
+//+------------------------------------------------------------------+
+string CalNum(bool has, double v) { return has ? DoubleToString(v, 6) : ""; }
+
+string CalClean(string x)
+  {
+   StringReplace(x, "\t", " ");
+   StringReplace(x, "\n", " ");
+   StringReplace(x, "\r", " ");
+   return x;
+  }
+
+// Writes moderate/high importance events of one currency (or all configured ones) into a TSV file atomically.
+int ExportCalendar(string fileBase, datetime from, datetime to, string currencies)
+  {
+   string curs[];
+   int nc = StringSplit(currencies, ',', curs);
+   int h = FileOpen(fileBase + ".tmp", FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_ANSI);
+   if(h == INVALID_HANDLE)
+      return -1;
+   FileWriteString(h, "value_id\tevent_id\ttime_server\tcurrency\timportance\ttime_mode\tname\tactual\tforecast\tprevious\trevised_previous\tunit\tmultiplier\n");
+   int rows = 0;
+   bool failed = false;
+   for(int c = 0; c < nc; c++)
+     {
+      string cur = curs[c];
+      StringTrimLeft(cur);
+      StringTrimRight(cur);
+      MqlCalendarValue vals[];
+      ResetLastError();
+      int n = CalendarValueHistory(vals, from, to, NULL, cur);
+      if(n < 0 || (n == 0 && GetLastError() != 0))
+        {
+         failed = true;
+         continue;
+        }
+      string chunk = "";
+      for(int i = 0; i < n; i++)
+        {
+         MqlCalendarEvent ev;
+         if(!CalendarEventById(vals[i].event_id, ev) || ev.importance < CALENDAR_IMPORTANCE_MODERATE)
+            continue;
+         chunk += IntegerToString((long)vals[i].id) + "\t" + IntegerToString((long)vals[i].event_id) + "\t" +
+                  IntegerToString((long)vals[i].time) + "\t" + cur + "\t" + IntegerToString((int)ev.importance) + "\t" +
+                  IntegerToString((int)ev.time_mode) + "\t" + CalClean(ev.name) + "\t" +
+                  CalNum(vals[i].HasActualValue(), vals[i].GetActualValue()) + "\t" +
+                  CalNum(vals[i].HasForecastValue(), vals[i].GetForecastValue()) + "\t" +
+                  CalNum(vals[i].HasPreviousValue(), vals[i].GetPreviousValue()) + "\t" +
+                  CalNum(vals[i].HasRevisedValue(), vals[i].GetRevisedValue()) + "\t" +
+                  IntegerToString((int)ev.unit) + "\t" + IntegerToString((int)ev.multiplier) + "\n";
+         rows++;
+         if(StringLen(chunk) > 60000)
+           {
+            FileWriteString(h, chunk);
+            chunk = "";
+           }
+        }
+      FileWriteString(h, chunk);
+     }
+   FileClose(h);
+   if(failed)   // never publish a partial export: a missing currency must make the calendar go stale
+     {
+      FileDelete(fileBase + ".tmp", FILE_COMMON);
+      return -1;
+     }
+   if(!FileMove(fileBase + ".tmp", FILE_COMMON, fileBase + ".tsv", FILE_COMMON | FILE_REWRITE))
+      return -1;
+   return rows;
+  }
+
+// History once per EA start (one currency per timer tick), then the recent window every InpCalendarEveryMinutes.
+void CalendarStep()
+  {
+   if(InpCalendarEveryMinutes <= 0)
+      return;
+   datetime now = TimeGMT();
+   if(!g_calHistDone && now - g_initTime >= 20)
+     {
+      if(g_calNext < 0)
+        {
+         StringSplit(InpCalendarCurrencies, ',', g_calJobs);
+         g_calNext = 0;
+        }
+      if(g_calNext < ArraySize(g_calJobs))
+        {
+         string cur = g_calJobs[g_calNext];
+         StringTrimLeft(cur);
+         StringTrimRight(cur);
+         datetime to = TimeTradeServer();
+         int rows = ExportCalendar("ForexAITrader\\calendar\\hist_" + cur, to - (datetime)((long)InpCalendarHistoryYears * 365 * 86400), to, cur);
+         LogEvent(rows >= 0 ? "INFO" : "ERROR", "calendar", "history " + cur + ": " + IntegerToString(rows) + " events");
+         g_calNext++;
+         return;
+        }
+      g_calHistDone = true;
+     }
+   if(now - g_calLastRecent >= InpCalendarEveryMinutes * 60 && now - g_initTime >= 10)
+     {
+      datetime srv = TimeTradeServer();
+      int rows = ExportCalendar("ForexAITrader\\calendar\\recent", srv - 2 * 86400, srv + 8 * 86400, InpCalendarCurrencies);
+      if(rows < 0)
+         LogEvent("ERROR", "calendar", "recent calendar export failed, error " + IntegerToString(GetLastError()));
+      g_calLastRecent = now;
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -955,11 +1296,156 @@ void TesterTick()
   }
 
 //+------------------------------------------------------------------+
+//| Broker history export (read-only market data, no trading)        |
+//+------------------------------------------------------------------+
+ENUM_TIMEFRAMES TfFromString(string tf)
+  {
+   if(tf == "M1")  return PERIOD_M1;
+   if(tf == "M5")  return PERIOD_M5;
+   if(tf == "M15") return PERIOD_M15;
+   if(tf == "M30") return PERIOD_M30;
+   if(tf == "H1")  return PERIOD_H1;
+   if(tf == "H4")  return PERIOD_H4;
+   if(tf == "D1")  return PERIOD_D1;
+   return PERIOD_CURRENT;
+  }
+
+// Returns 1 = exported, 0 = data not ready yet (retry later), -1 = skip (invalid job / write failure).
+int ExportHistory(string sym, string tfName, bool lastAttempt)
+  {
+   ENUM_TIMEFRAMES tf = TfFromString(tfName);
+   if(tf == PERIOD_CURRENT || !SymbolSelect(sym, true))
+     {
+      LogEvent("ERROR", "history", "unknown symbol or timeframe " + sym + " " + tfName);
+      return -1;
+     }
+   if(!(bool)SeriesInfoInteger(sym, tf, SERIES_SYNCHRONIZED) && !lastAttempt)
+     {
+      datetime probe[];
+      CopyTime(sym, tf, 0, 1, probe);   // triggers history download from the server
+      return 0;
+     }
+   datetime to = TimeCurrent();
+   datetime from = to - (datetime)((long)InpHistoryYears * 365 * 86400);
+   MqlRates rates[];
+   ArraySetAsSeries(rates, false);
+   int n = CopyRates(sym, tf, from, to, rates);
+   if(n <= 0)
+      return lastAttempt ? -1 : 0;
+   if(rates[n - 1].time == iTime(sym, tf, 0))   // drop the still-forming bar
+      n--;
+   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   string base = "ForexAITrader\\history\\" + sym + "_" + tfName;
+   int h = FileOpen(base + ".tmp", FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_ANSI);
+   if(h == INVALID_HANDLE)
+     {
+      LogEvent("ERROR", "history", "cannot write " + base + ".tmp, error " + IntegerToString(GetLastError()));
+      return -1;
+     }
+   FileWriteString(h, "time_server,open,high,low,close,tick_volume,spread,real_volume\n");
+   string chunk = "";
+   for(int i = 0; i < n; i++)
+     {
+      chunk += IntegerToString((long)rates[i].time) + "," + DoubleToString(rates[i].open, dg) + "," + DoubleToString(rates[i].high, dg) + "," +
+               DoubleToString(rates[i].low, dg) + "," + DoubleToString(rates[i].close, dg) + "," + IntegerToString(rates[i].tick_volume) + "," +
+               IntegerToString(rates[i].spread) + "," + IntegerToString(rates[i].real_volume) + "\n";
+      if(i % 2000 == 1999)
+        {
+         FileWriteString(h, chunk);
+         chunk = "";
+        }
+     }
+   FileWriteString(h, chunk);
+   FileClose(h);
+   if(!FileMove(base + ".tmp", FILE_COMMON, base + ".csv", FILE_COMMON | FILE_REWRITE))
+     {
+      LogEvent("ERROR", "history", "cannot move " + base + ".csv, error " + IntegerToString(GetLastError()));
+      return -1;
+     }
+   // Metadata written after the CSV: the importer only converts a CSV whose meta is at least as new.
+   int hm = FileOpen(base + ".meta.tmp", FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_ANSI);
+   if(hm != INVALID_HANDLE)
+     {
+      FileWriteString(hm, "{" + JS("symbol", sym) + "," + JS("timeframe", tfName) + "," + JI("rows", n) + "," + JI("digits", dg) + "," +
+                      JI("server_offset_seconds", g_srvOffset) + "," + JS("exported_at", IsoUtc(TimeGMT())) + "," +
+                      JS("server", AccountInfoString(ACCOUNT_SERVER)) + "," +
+                      JI("terminal_max_bars", TerminalInfoInteger(TERMINAL_MAXBARS)) + "}");
+      FileClose(hm);
+      if(!FileMove(base + ".meta.tmp", FILE_COMMON, base + ".meta.json", FILE_COMMON | FILE_REWRITE))
+         LogEvent("ERROR", "history", "cannot move " + base + ".meta.json, error " + IntegerToString(GetLastError()));
+     }
+   return 1;
+  }
+
+// Exports one dataset per timer tick so that the EA keeps serving the bridge in between.
+void HistoryStep()
+  {
+   if(InpHistoryEveryHours <= 0)
+      return;
+   datetime now = TimeGMT();
+   if(g_histNext < 0)
+     {
+      bool requested = FileIsExist("ForexAITrader\\history\\EXPORT_NOW", FILE_COMMON);
+      bool due = g_histLastRun == 0 ? now - g_initTime >= 30 : now - g_histLastRun >= (datetime)InpHistoryEveryHours * 3600;
+      if(!requested && !due)
+         return;
+      if(requested)
+         FileDelete("ForexAITrader\\history\\EXPORT_NOW", FILE_COMMON);
+      string syms[], tfs[];
+      int ns = StringSplit(InpHistorySymbols, ',', syms), nt = StringSplit(InpHistoryTimeframes, ',', tfs);
+      ArrayResize(g_histJobs, 0);
+      for(int i = 0; i < ns; i++)
+         for(int k = 0; k < nt; k++)
+           {
+            StringTrimLeft(syms[i]); StringTrimRight(syms[i]); StringTrimLeft(tfs[k]); StringTrimRight(tfs[k]);
+            int m = ArraySize(g_histJobs);
+            ArrayResize(g_histJobs, m + 1);
+            g_histJobs[m] = syms[i] + "|" + tfs[k];
+           }
+      string xs[], xt[];
+      int nxs = StringLen(InpHistoryExtraSymbols) > 0 ? StringSplit(InpHistoryExtraSymbols, ',', xs) : 0;
+      int nxt = StringSplit(InpHistoryExtraTimeframes, ',', xt);
+      for(int i = 0; i < nxs; i++)
+         for(int k = 0; k < nxt; k++)
+           {
+            StringTrimLeft(xs[i]); StringTrimRight(xs[i]); StringTrimLeft(xt[k]); StringTrimRight(xt[k]);
+            int m = ArraySize(g_histJobs);
+            ArrayResize(g_histJobs, m + 1);
+            g_histJobs[m] = xs[i] + "|" + xt[k];
+           }
+      g_histNext = 0;
+      g_histAttempt = 0;
+      g_histOk = 0;
+      return;
+     }
+   if(g_histNext >= ArraySize(g_histJobs))
+     {
+      LogEvent("INFO", "history", "export finished: " + IntegerToString(g_histOk) + "/" + IntegerToString(ArraySize(g_histJobs)) + " datasets");
+      g_histNext = -1;
+      g_histLastRun = now;
+      return;
+     }
+   string parts[];
+   StringSplit(g_histJobs[g_histNext], '|', parts);
+   int r = ExportHistory(parts[0], parts[1], g_histAttempt >= 29);
+   if(r == 0)
+     {
+      g_histAttempt++;
+      return;   // retry on the next timer tick (up to ~1 minute per dataset)
+     }
+   if(r == 1)
+      g_histOk++;
+   g_histNext++;
+   g_histAttempt = 0;
+  }
+
+//+------------------------------------------------------------------+
 //| Event handlers                                                   |
 //+------------------------------------------------------------------+
 int OnInit()
   {
    g_sym = _Symbol;
+   g_ctx = g_sym;
    g_tester = MQLInfoInteger(MQL_TESTER) != 0;
    g_trade.SetExpertMagicNumber(InpMagic);
    g_trade.SetDeviationInPoints(InpDeviationPoints);
@@ -979,6 +1465,7 @@ int OnInit()
       LogEvent("ERROR", "init", "InpApiToken missing; load the ForexAITrader.set preset");
       return INIT_PARAMETERS_INCORRECT;
      }
+   g_initTime = TimeGMT();
    LoadProcessed();
    ReplayReports();
    EventSetTimer(MathMax(1, InpTimerSeconds));
@@ -1022,6 +1509,9 @@ void OnTimer()
       EnsureProtection();
       SmokeWatchdog();
       PollSignals();
+      WatchOwnPositions();
      }
+   HistoryStep();   // last: large exports must never delay protection or signal handling
+   CalendarStep();
   }
 //+------------------------------------------------------------------+

@@ -6,6 +6,7 @@ __pycache__/
 data/live/
 data/historical/
 data/news/
+data/research/
 logs/
 reports/*.html
 run/
@@ -13,3 +14,5 @@ run/
 models/
 experiments/
 reports/tester_*
+data/rates/
+data/*.db

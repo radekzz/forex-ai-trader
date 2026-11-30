@@ -13,6 +13,8 @@ MQL5_DIR = MT5_DIR / "MQL5"
 COMMON_FILES = WINEPREFIX / f"drive_c/users/{os.environ.get('USER', 'user')}/AppData/Roaming/MetaQuotes/Terminal/Common/Files"
 EA_FILES_DIR = COMMON_FILES / "ForexAITrader"
 KILL_FILE = EA_FILES_DIR / "KILL"
+HISTORY_DIR = EA_FILES_DIR / "history"
+CALENDAR_DIR = EA_FILES_DIR / "calendar"
 
 
 def read_ini(path: Path) -> str:
@@ -72,13 +74,21 @@ def configure_terminal(s: Settings, token: str, with_credentials: bool = False) 
     presets.mkdir(parents=True, exist_ok=True)
     t = s.trading
     params = {
-        "InpTransport": "0", "InpApiBase": api_base(s), "InpApiToken": token, "InpTimerSeconds": "2", "InpBarsToSend": "100",
+        "InpTransport": "0", "InpApiBase": api_base(s), "InpApiToken": token, "InpTimerSeconds": "2", "InpBarsToSend": "300",
         "InpTimeframe": {"M1": "1", "M5": "5", "M15": "15", "M30": "30", "H1": "16385", "H4": "16388", "D1": "16408"}[s.strategy.timeframe],
         "InpAllowStrategyTrading": "true" if t.enabled else "false", "InpAllowSmokeTest": "true",
         "InpKillSwitch": "false", "InpRiskPercent": str(t.risk_per_trade_percent),
         "InpMaxDailyLossPercent": str(t.max_daily_loss_percent), "InpMaxDrawdownPercent": str(t.max_total_drawdown_percent),
         "InpMaxOpenPositions": str(t.max_open_positions), "InpMaxSpreadPoints": str(t.max_spread_points),
         "InpMinFreeMarginPercent": str(t.min_free_margin_percent),
+        "InpTradeSymbols": ",".join(s.symbols),
+        "InpStreamSymbols": ",".join(s.symbols), "InpStreamTimeframes": ",".join(s.history.timeframes),
+        "InpCalendarCurrencies": ",".join(sorted({c for sym in s.symbols for c in (sym[:3], sym[3:6])})),
+        "InpCalendarHistoryYears": str(s.history.years), "InpCalendarEveryMinutes": "10",
+        "InpHistorySymbols": ",".join(s.history.symbols), "InpHistoryTimeframes": ",".join(s.history.timeframes),
+        "InpHistoryYears": str(s.history.years),
+        "InpHistoryExtraSymbols": ",".join(s.history.extra_symbols),
+        "InpHistoryExtraTimeframes": ",".join(s.history.extra_timeframes), "InpHistoryEveryHours": str(s.history.export_every_hours),
     }
     preset = presets / "ForexAITrader.set"
     write_ini_utf16(preset, "\n".join(f"{k}={v}" for k, v in params.items()) + "\n")
