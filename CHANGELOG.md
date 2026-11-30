@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-01 (MT5 watchdog)
+
+- The bridge relaunches a crashed MT5 terminal (no EA heartbeat for 3 min and no terminal process): not in the first
+  10 min after start, never during `make stop` (run/stopping marker), at most every 10 min and 3 times without a fresh
+  heartbeat; launches serialised by a lock (`scripts/start_mt5.sh`, shared with start.sh). To keep MT5 down on purpose
+  use `make stop` or `app.mt5_watchdog: false` - closing the MT5 window alone is treated as a crash.
+
 ## 2026-12-01 (ML with macro features)
 
 - `ml/macro.py`: BIS policy-rate differential (7-day publication lag) and its 60-day change, hours to next / since

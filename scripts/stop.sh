@@ -3,6 +3,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/mt5env.sh
+mkdir -p run && touch run/stopping   # tells the bridge's MT5 watchdog not to relaunch the terminal
+trap 'rm -f run/stopping' EXIT
 if pgrep -f "terminal64.exe" >/dev/null; then
   (cd "$MT5_DIR" && timeout 30 "$WINE" taskkill /im terminal64.exe >/dev/null 2>&1) || true
   for i in $(seq 1 30); do pgrep -f terminal64.exe >/dev/null || break; sleep 1; done

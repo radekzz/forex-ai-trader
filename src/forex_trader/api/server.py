@@ -47,6 +47,7 @@ def _jobs_loop(settings: Settings, db: Database, history_src: Path | None, calen
     logf = None
     first = True
     feeds_last = rates_last = 0.0
+    mt5_last, mt5_attempts = time.time(), 0   # grace period: no watchdog relaunch in the bridge's first 10 min
     while first or not stop.wait(every):
         first = False
         try:
@@ -72,6 +73,27 @@ def _jobs_loop(settings: Settings, db: Database, history_src: Path | None, calen
                                             cwd=PROJECT_ROOT, stdout=logf, stderr=subprocess.STDOUT)
                 db.set_state("research_started_at", iso(utcnow()))
                 log.info("research run started (pid %s)", research.pid)
+            # MT5 watchdog: no EA heartbeat for 3 min and no terminal process -> relaunch it. Not during the first
+            # 10 min of the bridge (start.sh launches MT5 itself), never while `make stop` runs (run/stopping) or the
+            # bridge is shutting down, at most every 10 min and 3 times in a row without a fresh heartbeat.
+            hb = db.one("SELECT ts FROM heartbeats ORDER BY id DESC LIMIT 1")
+            hb_age = (utcnow() - parse_iso(hb["ts"])).total_seconds() if hb else None
+            if hb_age is not None and hb_age < 60:
+                mt5_attempts = 0
+            if (settings.app.mt5_watchdog and hb_age is not None and hb_age > 180 and time.time() - mt5_last >= 600
+                    and not stop.is_set() and not (PROJECT_ROOT / "run" / "stopping").exists()
+                    and subprocess.run(["pgrep", "-f", "terminal64.exe"], capture_output=True).returncode != 0):
+                mt5_last = time.time()
+                if mt5_attempts >= 3:
+                    if mt5_attempts == 3:
+                        db.log_error("watchdog", "MT5 relaunched 3 times without an EA heartbeat - giving up (make start)")
+                        mt5_attempts += 1
+                else:
+                    mt5_attempts += 1
+                    db.log_error("watchdog", f"MT5 terminal not running (no EA heartbeat for {hb_age:.0f} s) - relaunch {mt5_attempts}/3")
+                    with open(PROJECT_ROOT / "logs" / "mt5.log", "a") as mlog:
+                        subprocess.Popen([str(PROJECT_ROOT / "scripts" / "start_mt5.sh")], cwd=PROJECT_ROOT,
+                                         stdout=mlog, stderr=subprocess.STDOUT, start_new_session=True)
             rates_file = PROJECT_ROOT / "data" / "rates" / "policy_rates.parquet"
             if time.time() - rates_last >= 86400 and (not rates_file.exists() or time.time() - rates_file.stat().st_mtime > 7 * 86400):
                 rates_last = time.time()   # official BIS policy rates, weekly; a failure retries the next day

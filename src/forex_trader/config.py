@@ -15,6 +15,7 @@ CONFIG_FILES = ("default.yaml", "risk.yaml", "demo.yaml")
 
 
 class AppCfg(BaseModel):
+    mt5_watchdog: bool = True        # bridge relaunches a crashed MT5 terminal (no heartbeat 3 min, no process)
     db_path: str = "data/live/trader.db"
     log_dir: str = "logs"
     bars_parquet_dir: str = "data/live/bars"
