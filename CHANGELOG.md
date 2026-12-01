@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-01 (trade-management study: break-even / trailing stop)
+
+- Backtester: optional `be_at_r` (stop to entry after +x R) and `trail_atr`/`trail_after_r` (ATR trailing stop after
+  +x R). Stops move only at bar closes, apply from the next bar and only ever tighten; label `STOP_MOVED`.
+- `scripts/management_study.py`: paired comparison of 5 management variants vs the plain exits on the same signals
+  and costs, 1879 configurations on 24 datasets, development period only (holdout untouched) ->
+  reports/management_study.json.
+- Result: no improvement. Mean change -0.0005 to -0.0026 R per trade, 34-37 % of configurations improved, positive
+  configurations 650 -> 625-648; H4 marginally positive (+0.0006 R, noise level). Not added to the research grid,
+  so paper/live trading are unchanged.
+- 137 automated tests.
+
 ## 2026-12-01 (MT5 watchdog)
 
 - The bridge relaunches a crashed MT5 terminal (no EA heartbeat for 3 min and no terminal process): not in the first

@@ -91,3 +91,35 @@ def test_metrics_and_gate():
     bad = summarize(pd.DataFrame({"r": [1.0, -1.0] * 50}), 0.25, 1.0)
     fails = gate(bad, bad, 0.0, cfg)
     assert any("PF" in f for f in fails) and any("OOS trades" in f for f in fails)
+
+
+def test_break_even_applies_from_the_next_bar_only():
+    # entry 1.1000 (SL 1.0990, TP 1.1100); bar 3 reaches +1.2R and falls back below entry in the same bar
+    rows = flat(3) + [(1.1000, 1.1012, 1.0995, 1.1005), (1.1005, 1.1008, 1.0998, 1.1000)]
+    df = frame(rows)
+    sig = np.zeros(len(df), np.int8); sig[2] = 1
+    plain = run_backtest(df, sig, point=1e-5, costs=ZERO, sl_points=100, tp_points=1000)
+    be = run_backtest(df, sig, point=1e-5, costs=ZERO, sl_points=100, tp_points=1000, be_at_r=1.0)
+    assert plain.reason[0] == "END"                       # the dip to 1.0995 in the entry bar did not move anything
+    assert be.reason[0] == "STOP_MOVED" and abs(be.r[0]) < 1e-9 and be.exit_time[0] == df.time[4]
+
+
+def test_trailing_stop_tightens_after_the_bar_and_fills_a_gap_at_the_open():
+    # ATR(14) of the flat warm-up is 0.0002 -> trail distance 0.0002; the entry bar reaches +3R -> stop 1.1028
+    rows = flat(20) + [(1.1000, 1.1030, 1.0999, 1.1025), (1.1025, 1.1027, 1.1020, 1.1022)]
+    df = frame(rows)
+    sig = np.zeros(len(df), np.int8); sig[19] = 1
+    kw = dict(point=1e-5, costs=ZERO, sl_points=100, tp_points=1000)
+    tr = run_backtest(df, sig, **kw, trail_atr=1.0, trail_after_r=1.0)
+    assert tr.reason[0] == "STOP_MOVED" and abs(tr.exit[0] - 1.1025) < 1e-12 and abs(tr.r[0] - 2.5) < 1e-9
+    late = run_backtest(df, sig, **kw, trail_atr=1.0, trail_after_r=5.0)   # not activated below +5R
+    assert late.reason[0] == "END"
+
+
+def test_sell_break_even_uses_the_ask():
+    rows = flat(3) + [(1.1000, 1.1002, 1.0985, 1.0990), (1.0990, 1.1010, 1.0988, 1.1005)]
+    df = frame(rows)
+    df["spread_points"] = 2
+    sig = np.zeros(len(df), np.int8); sig[2] = -1
+    tr = run_backtest(df, sig, point=1e-5, costs=ZERO, sl_points=100, tp_points=1000, be_at_r=1.0)
+    assert tr.reason[0] == "STOP_MOVED" and abs(tr.exit[0] - 1.1000) < 1e-12 and abs(tr.r[0]) < 1e-9

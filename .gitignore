@@ -16,3 +16,4 @@ experiments/
 reports/tester_*
 data/rates/
 data/*.db
+reports/management_study.*
