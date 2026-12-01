@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-01 (news research round 7: GDELT world-news tone)
+
+- `news/gdelt.py`: GDELT 1.0 daily event files (public, free) streamed and aggregated per currency zone (ActionGeo
+  country): events, mention-weighted tone, Goldstein scale, verbal/material conflict share -> data/news/gdelt_daily.parquet
+  (2015-01-01..2026-11-30, 4332 days). Only numeric columns are parsed; no text or URLs stored.
+- `ml/news_features.py` (NEWS_VERSION g1): base-minus-quote 60-day z-scores of tone, Goldstein, conflict, volume;
+  day d used only from d+2 00:00 UTC (published the morning of d+1); NaN on gaps > 5 days.
+- `scripts/gdelt_study.py`: paired walk-forward (same windows, labels, costs, purge as ml_research), 9 pairs x D1/H4,
+  development period only -> reports/gdelt_study.json.
+- Result: no tradable edge. logreg: price -0.031 -> price+news -0.020 R (D1), -0.010 -> -0.005 R (H4); lgbm H4
+  -0.022 -> -0.022 R. Every variant is negative on average. lgbm D1 is degenerate (no tree split: ~325 rows per tree
+  vs min_child_samples=200, constant prediction) - flagged by the study and excluded, so D1 evidence is logreg only. The news tone z-score has a weak contrarian sign
+  (mean IC -0.014, |t|>2 in 4/18 datasets; t over ~10 yearly values, no multiple-testing correction) - descriptive, not enough.
+- Dashboard: each market regime shows its lookback (M15 ~12 h, H1 ~2 days, H4 ~8 days, D1 ~2.5 months).
+- 140 automated tests.
+
 ## 2026-12-01 (trade-management study: break-even / trailing stop)
 
 - Backtester: optional `be_at_r` (stop to entry after +x R) and `trail_atr`/`trail_after_r` (ATR trailing stop after

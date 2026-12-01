@@ -121,6 +121,7 @@ details summary{cursor:pointer;color:var(--muted)}
   </section>
 </main>
 <script>
+const REGIME_SPAN={M15:'~12 h',H1:'~2 dny',H4:'~8 dní',D1:'~2,5 měsíce'};
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sgn=(v,d=2)=>v==null?'–':(v>0?'▲ +':v<0?'▼ ':'')+Number(v).toFixed(d);
@@ -189,7 +190,7 @@ function render(d){
      <b style="font-size:16px">${esc(m.symbol)}</b>${m.open?'<span class="chip good">● otevřený</span>':'<span class="chip">○ zavřený</span>'}
      <span class="right muted">spread ${esc(m.spread??'–')} b. · data ${esc(m.age_s??'–')} s</span></div>
      <div class="px">${m.bid!=null?Number(m.bid).toFixed(m.digits):'–'} <span class="muted" style="font-size:14px;font-weight:400">/ ${m.ask!=null?Number(m.ask).toFixed(m.digits):'–'}</span></div>
-     ${Object.entries(m.regimes).sort().map(([tf,r])=>`<div class="row"><span class="chip" style="min-width:46px">${esc(tf)}</span>${trendChip(r.trend)}${volChip(r.vol)}</div>`).join('')}
+     ${Object.entries(m.regimes).sort().map(([tf,r])=>`<div class="row" title="Režim ${esc(tf)} se počítá z posledních ${esc(REGIME_SPAN[tf]||'?')} (EMA50 a ADX14), na krátké obraty reaguje se zpožděním"><span class="chip" style="min-width:46px">${esc(tf)}</span>${trendChip(r.trend)}${volChip(r.vol)}<span class="muted" style="font-size:11px">za ${esc(REGIME_SPAN[tf]||'?')}</span></div>`).join('')}
      ${line(m.history,{h:70,area:false,axes:false,zero:false,fmt:v=>v.toFixed(m.digits)})}<div class="lbl"><span>před 3 h</span><span>teď</span></div></div>`).join('');
   $('open').innerHTML=d.paper.open.length?d.paper.open.map(o=>{const p=o.sl_tp_position,entry=(o.open_price-o.sl)/(o.tp-o.sl);
     return `<div class="card trade"><div class="top">${actChip(o.side)}<b>${esc(o.symbol)}</b><span class="chip">${esc(o.timeframe)}</span>
