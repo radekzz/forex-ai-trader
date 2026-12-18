@@ -1,6 +1,6 @@
 # Roadmap
 
-See CLAUDE.md section 33 for the full plan.
+Planned phases of the project.
 
 - **Phase 0 - first autonomous session** (in progress): MT5 install, EA, bridge, risk manager, smoke test, persistence, commands.
 - Phase 1 - historical data ingestion (broker history via EA export), Parquet, features, baseline strategies, backtester, costs.

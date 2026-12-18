@@ -1,6 +1,6 @@
 # MetaTrader 5 on macOS - working procedures and quirks
 
-All paths: see `docs/ENVIRONMENT.md`. Shared shell variables: `scripts/mt5env.sh`.
+Paths and shared shell variables: `scripts/mt5env.sh`.
 
 ## Verified working (2026-11-27)
 

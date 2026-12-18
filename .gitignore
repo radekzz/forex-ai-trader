@@ -18,3 +18,9 @@ data/rates/
 data/*.db
 reports/management_study.*
 reports/gdelt_study.*
+
+# private: working notes and data stay local
+/CLAUDE.md
+/PROGRESS.md
+/docs/ENVIRONMENT.md
+/snapshot/
