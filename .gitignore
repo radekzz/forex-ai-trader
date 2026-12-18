@@ -11,7 +11,7 @@ logs/
 reports/*.html
 run/
 *.ex5
-models/
+/models/
 experiments/
 reports/tester_*
 data/rates/
