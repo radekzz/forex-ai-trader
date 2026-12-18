@@ -5,6 +5,15 @@ Local, demo-only, risk-first Forex research and trading system for macOS (Apple 
 > Status: Phase 0 (integration MVP). The included MA-crossover strategy is a **technical baseline only** and is
 > **not** a validated or profitable strategy. Strategy-driven trading is disabled. Real-money trading is out of scope.
 
+## Disclaimer
+
+This project is for research and education only. It is **not financial or investment advice**. No strategy in this
+repository has passed its own validation gate, and nothing here is claimed to be profitable. Backtest, paper and demo
+results do not predict real results. Forex trading carries a high risk of losing money. The software is built for demo
+accounts only; you use it at your own risk and the authors accept no liability for any losses.
+
+Not affiliated with or endorsed by MetaQuotes. No market data is included in this repository.
+
 ## Commands
 
 Typical day: `make start` (waits until the EA reports in and prints a health summary) -> `make monitor` ... `make stop`.
@@ -82,3 +91,7 @@ ForexAITrader.mq5  -- file bridge (Common Files) -->  FileBridge thread --+
 - `src/forex_trader/` - `api/` (FastAPI), `execution/` (engine, file bridge), `risk/`, `strategies/`,
   `persistence/` (SQLite), `reporting/` (HTML), `cli.py`, `mt5.py` (terminal config helpers).
 - `config/` - `default.yaml`, `risk.yaml`, `demo.yaml`. Safety invariants are enforced at load time.
+
+## License
+
+[MIT](LICENSE)
